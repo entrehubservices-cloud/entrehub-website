@@ -15,10 +15,13 @@ import HeroSection from '@/components/hero-section';
 import AboutSection from '@/components/about-section';
 import ServicesSection from '@/components/services-section';
 import WorkSection from '@/components/work-section';
+import HomeFaqSection from '@/components/home-faq-section';
 import CTASection from '@/components/cta-section';
 import Footer from '@/components/footer';
+import AIAssistantWidget from '@/components/ai-assistant-widget';
 import Link from 'next/link';
 import { servicePages } from '@/lib/service-pages';
+import { homeFaqItems } from '@/lib/home-faq';
 
 export const metadata: Metadata = {
   alternates: { canonical: '/' },
@@ -39,32 +42,73 @@ export default function Home() {
         dangerouslySetInnerHTML={{
           __html: jsonLd({
             '@context': 'https://schema.org',
-            '@type': 'Organization',
-            '@id': siteUrl + '/#business',
-            name: brandWordmark,
-            legalName: siteName,
-            url: siteUrl,
-            taxID: companyTaxId,
-            identifier: {
-              '@type': 'PropertyValue',
-              name: 'CAC RC Number',
-              value: companyRcNumber,
-            },
-            email: companyEmail,
-            telephone: companyPhone,
-            image: siteUrl + '/images/logo.jpeg',
-            foundingLocation: { '@type': 'Country', name: 'Nigeria' },
-            address: {
-              '@type': 'PostalAddress',
-              streetAddress: 'M4 Tonjos Plaza, Kachia Road',
-              addressLocality: 'Kaduna',
-              addressRegion: 'Kaduna State',
-              addressCountry: 'NG',
-            },
-            sameAs: [
-              companySocialUrls.linkedin,
-              companySocialUrls.facebook,
-              companySocialUrls.instagram,
+            '@graph': [
+              {
+                '@type': ['Organization', 'ProfessionalService'],
+                '@id': siteUrl + '/#business',
+                name: brandWordmark,
+                legalName: siteName,
+                url: siteUrl,
+                taxID: companyTaxId,
+                identifier: {
+                  '@type': 'PropertyValue',
+                  name: 'CAC RC Number',
+                  value: companyRcNumber,
+                },
+                email: companyEmail,
+                telephone: companyPhone,
+                image: siteUrl + '/images/logo.jpeg',
+                areaServed: 'Worldwide',
+                foundingLocation: { '@type': 'Country', name: 'Nigeria' },
+                address: {
+                  '@type': 'PostalAddress',
+                  streetAddress: 'M4 Tonjos Plaza, Kachia Road',
+                  addressLocality: 'Kaduna',
+                  addressRegion: 'Kaduna State',
+                  addressCountry: 'NG',
+                },
+                openingHoursSpecification: [
+                  {
+                    '@type': 'OpeningHoursSpecification',
+                    dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+                    opens: '09:00',
+                    closes: '17:00',
+                  },
+                ],
+                contactPoint: [
+                  {
+                    '@type': 'ContactPoint',
+                    telephone: companyPhone,
+                    email: companyEmail,
+                    contactType: 'customer service',
+                    availableLanguage: ['English'],
+                  },
+                ],
+                sameAs: [
+                  companySocialUrls.linkedin,
+                  companySocialUrls.facebook,
+                  companySocialUrls.instagram,
+                ],
+              },
+              {
+                '@type': 'WebSite',
+                '@id': siteUrl + '/#website',
+                url: siteUrl,
+                name: siteName,
+                publisher: { '@id': siteUrl + '/#business' },
+              },
+              {
+                '@type': 'FAQPage',
+                '@id': siteUrl + '/#faq',
+                mainEntity: homeFaqItems.map((item) => ({
+                  '@type': 'Question',
+                  name: item.question,
+                  acceptedAnswer: {
+                    '@type': 'Answer',
+                    text: item.answer,
+                  },
+                })),
+              },
             ],
           }),
         }}
@@ -97,9 +141,11 @@ export default function Home() {
           </div>
         </section>
         <WorkSection />
+        <HomeFaqSection />
         <CTASection />
       </main>
       <Footer />
+      <AIAssistantWidget />
     </>
   );
 }
