@@ -18,6 +18,7 @@ import {
     Video,
     ExternalLink,
     FolderOpen,
+    Target,
 } from 'lucide-react';
 import NextImage from 'next/image';
 
@@ -109,6 +110,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
 
     const navigation = [
         { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
+        { name: 'Lead Engine', href: '/admin/leads', icon: Target },
         { name: 'Blog Posts', href: '/admin/blog', icon: FileText },
         { name: 'Media Library', href: '/admin/media', icon: FolderOpen },
         { name: 'About Section', href: '/admin/about', icon: Info },

@@ -21,6 +21,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     { url: origin + '/' },
     { url: origin + '/pricing' },
+    { url: origin + '/book' },
     { url: origin + '/contact' },
     { url: origin + '/events' },
     { url: origin + '/blog' },

@@ -273,3 +273,146 @@ export async function sendWebinarConfirmation({
     return { status: "FAILED", error: message };
   }
 }
+
+function createSmtpTransporter() {
+  return nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: parseInt(process.env.SMTP_PORT || "587", 10),
+    secure: process.env.SMTP_SECURE === "true",
+    auth: {
+      user: process.env.SMTP_USER,
+      pass: process.env.SMTP_PASS,
+    },
+  });
+}
+
+export async function sendAuditScorecardEmail({
+  to,
+  subject,
+  html,
+  text,
+}: {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}): Promise<EmailDeliveryResult> {
+  const integration = getEmailIntegrationStatus();
+  if (!integration.configured || !integration.senderAddress) {
+    return { status: "SKIPPED_UNCONFIGURED", error: integration.reason };
+  }
+
+  try {
+    const transporter = createSmtpTransporter();
+    await transporter.sendMail({
+      from: integration.senderAddress,
+      replyTo: "info@entrehubng.com",
+      to,
+      subject,
+      html,
+      text,
+    });
+    return { status: "SENT" };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Email send failed";
+    return { status: "FAILED", error: message };
+  }
+}
+
+export async function sendDiscoveryBookingConfirmation({
+  bookingId,
+  name,
+  email,
+  company,
+  websiteUrl,
+  auditUrl,
+  scheduledAt,
+  endsAt,
+  timezone,
+  meetingLink,
+}: {
+  bookingId: string;
+  name: string;
+  email: string;
+  company?: string | null;
+  websiteUrl?: string | null;
+  auditUrl?: string | null;
+  scheduledAt: Date;
+  endsAt: Date;
+  timezone: string;
+  meetingLink?: string | null;
+}): Promise<EmailDeliveryResult> {
+  const integration = getEmailIntegrationStatus();
+  if (!integration.configured || !integration.senderAddress) {
+    return { status: "SKIPPED_UNCONFIGURED", error: integration.reason };
+  }
+
+  const safeName = escapeHtml(name);
+  const formattedTime = formatDateInTimeZone(scheduledAt, timezone);
+  const safeMeet = meetingLink ? escapeHtml(meetingLink) : null;
+  const icsContent = buildIcsInvite({
+    uid: `entrehub-booking-${bookingId}`,
+    title: `ENTREHUB Website & Strategy Call${company ? ` — ${company}` : ""}`,
+    description: [
+      meetingLink ? `Join meeting: ${meetingLink}` : "Meeting link will be confirmed by ENTREHUB SERVICES LTD.",
+      websiteUrl ? `Website: ${websiteUrl}` : null,
+      auditUrl ? `Scorecard: ${auditUrl}` : null,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    location: meetingLink || "Google Meet",
+    startTime: scheduledAt,
+    endTime: endsAt,
+  });
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
+      <div style="background: #0e1b36; color: #ffffff; padding: 20px 24px; border-radius: 12px 12px 0 0;">
+        <p style="margin: 0 0 4px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: #fcd34d; font-weight: 700;">ENTREHUB SERVICES LTD</p>
+        <h1 style="margin: 0; font-size: 20px;">Your meeting is confirmed</h1>
+      </div>
+      <div style="border: 1px solid #e2e8f0; border-top: none; padding: 22px 24px; border-radius: 0 0 12px 12px; background: #ffffff;">
+        <p style="margin-top: 0;">Hi ${safeName},</p>
+        <p>Thank you for booking a 30-minute website and strategy review call with ENTREHUB SERVICES LTD.</p>
+        <p><strong>When:</strong> ${escapeHtml(formattedTime)} (${escapeHtml(timezone)})</p>
+        ${
+          safeMeet
+            ? `<p><strong>Meeting link:</strong> <a href="${safeMeet}" style="color: #1d4ed8;">${safeMeet}</a></p>
+               <div style="margin: 18px 0;">
+                 <a href="${safeMeet}" style="background: #0e1b36; color: #ffffff; padding: 11px 20px; text-decoration: none; border-radius: 8px; font-weight: 700; display: inline-block;">Join Google Meet</a>
+               </div>`
+            : `<p>Our team will send your direct video meeting link before the call.</p>`
+        }
+        ${
+          auditUrl
+            ? `<p><strong>Your Website Scorecard:</strong> <a href="${escapeHtml(auditUrl)}" style="color: #1d4ed8;">${escapeHtml(auditUrl)}</a></p>`
+            : ""
+        }
+        <p>A calendar invite (.ics) is attached to this email so you can add it to Google Calendar, Outlook or Apple Calendar.</p>
+        <p style="margin-bottom: 0;">Best regards,<br><strong>ENTREHUB SERVICES LTD</strong><br>info@entrehubng.com</p>
+      </div>
+    </div>
+  `;
+
+  try {
+    const transporter = createSmtpTransporter();
+    await transporter.sendMail({
+      from: integration.senderAddress,
+      to: email,
+      cc: "info@entrehubng.com",
+      subject: `Meeting Confirmed: ENTREHUB Review Call (${formattedTime})`,
+      html,
+      attachments: [
+        {
+          filename: "entrehub-review-call.ics",
+          content: icsContent,
+          contentType: "text/calendar; method=PUBLISH; charset=UTF-8",
+        },
+      ],
+    });
+    return { status: "SENT" };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Email send failed";
+    return { status: "FAILED", error: message };
+  }
+}

@@ -253,3 +253,91 @@ model Webinar {
   @@index([status])
   @@index([scheduledAt])
 }
+
+// Lead Generation & Website Audit Outreach Models
+model Lead {
+  id                String             @id @default(cuid())
+  businessName      String
+  websiteUrl        String
+  domain            String             @unique
+  email             String?
+  phone             String?
+  trade             String?
+  location          String?
+  country           String?
+  googlePlaceId     String?            @unique
+  googleRating      Float?
+  googleReviewCount Int?
+  status            String             @default("DISCOVERED")
+  unsubscribedAt    DateTime?
+  notes             String?            @db.Text
+
+  audits            WebsiteAudit[]
+  bookings          DiscoveryBooking[]
+
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([status])
+  @@index([trade])
+  @@index([location])
+  @@index([createdAt])
+}
+
+model WebsiteAudit {
+  id              String    @id @default(cuid())
+  publicSlug      String    @unique
+  leadId          String
+  lead            Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  auditedUrl      String
+  overallScore    Float
+  scoresJson      Json
+  topFixesJson    Json
+  extractedEmails String[]
+  emailSubject    String
+  emailHtml       String    @db.Text
+  emailText       String    @db.Text
+  emailStatus     String    @default("DRAFT")
+  emailSentAt     DateTime?
+  emailError      String?
+  viewedAt        DateTime?
+  viewCount       Int       @default(0)
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([leadId])
+  @@index([emailStatus])
+  @@index([createdAt])
+}
+
+model DiscoveryBooking {
+  id                     String    @id @default(cuid())
+  leadId                 String?
+  lead                   Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  auditSlug              String?
+  name                   String
+  email                  String
+  phone                  String?
+  company                String?
+  websiteUrl             String?
+  notes                  String?   @db.Text
+  scheduledAt            DateTime
+  endsAt                 DateTime
+  timezone               String    @default("Africa/Lagos")
+  status                 String    @default("CONFIRMED")
+  meetingLink            String?
+  googleCalendarEventId  String?
+  googleCalendarHtmlLink String?
+  calendarSyncStatus     String    @default("NOT_CONFIGURED")
+  calendarSyncError      String?
+  emailDeliveryStatus    String    @default("NOT_CONFIGURED")
+
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([scheduledAt])
+  @@index([status])
+  @@index([leadId])
+  @@index([email])
+}

@@ -226,3 +226,127 @@ export async function createOrUpdateWebinarCalendarEvent(
     requestId,
   };
 }
+
+export interface DiscoveryBookingCalendarInput {
+  id: string;
+  name: string;
+  email: string;
+  company?: string | null;
+  websiteUrl?: string | null;
+  notes?: string | null;
+  auditUrl?: string | null;
+  scheduledAt: Date;
+  endsAt: Date;
+  timezone: string;
+}
+
+export async function createDiscoveryBookingCalendarEvent(
+  booking: DiscoveryBookingCalendarInput,
+  fetchImpl: typeof fetch = fetch
+): Promise<CalendarSyncResult> {
+  const status = getGoogleCalendarIntegrationStatus();
+  if (!status.configured) {
+    return {
+      ok: false,
+      configured: false,
+      reason: "NOT_CONFIGURED",
+      message: `Google Calendar API is not configured. Missing: ${status.missingEnvVars.join(", ")}.`,
+    };
+  }
+
+  const tokenResult = await fetchGoogleAccessToken();
+  if (!tokenResult.ok) {
+    return {
+      ok: false,
+      configured: true,
+      reason: "AUTH_ERROR",
+      message:
+        "message" in tokenResult
+          ? tokenResult.message
+          : "Google OAuth token refresh failed.",
+    };
+  }
+
+  const requestId = `entrehub-booking-${booking.id}`;
+  const descriptionParts = [
+    `Discovery & Website Review Call with ${booking.name} (${booking.email})`,
+    booking.company ? `Organisation: ${booking.company}` : null,
+    booking.websiteUrl ? `Website: ${booking.websiteUrl}` : null,
+    booking.auditUrl ? `Hosted Scorecard: ${booking.auditUrl}` : null,
+    booking.notes ? `Notes: ${booking.notes}` : null,
+  ].filter(Boolean);
+
+  const payload = {
+    summary: `ENTREHUB Review Call: ${booking.company || booking.name}`,
+    description: descriptionParts.join("\n"),
+    location: "Google Meet",
+    start: {
+      dateTime: booking.scheduledAt.toISOString(),
+      timeZone: booking.timezone || "Africa/Lagos",
+    },
+    end: {
+      dateTime: booking.endsAt.toISOString(),
+      timeZone: booking.timezone || "Africa/Lagos",
+    },
+    attendees: [{ email: booking.email, displayName: booking.name }],
+    conferenceData: {
+      createRequest: {
+        requestId,
+        conferenceSolutionKey: { type: "hangoutsMeet" },
+      },
+    },
+  };
+
+  const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+    status.calendarId
+  )}/events?conferenceDataVersion=1&sendUpdates=all`;
+
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${tokenResult.accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      configured: true,
+      reason: response.status === 401 || response.status === 403 ? "AUTH_ERROR" : "API_ERROR",
+      message: `Google Calendar API request failed (${response.status}).`,
+    };
+  }
+
+  const created = (await response.json()) as {
+    id?: string;
+    htmlLink?: string;
+    hangoutLink?: string;
+    conferenceData?: {
+      entryPoints?: Array<{ entryPointType?: string; uri?: string }>;
+    };
+  };
+
+  if (!created.id) {
+    return {
+      ok: false,
+      configured: true,
+      reason: "API_ERROR",
+      message: "Google Calendar API did not return an event ID.",
+    };
+  }
+
+  const videoEntry = created.conferenceData?.entryPoints?.find(
+    (entry) => entry.entryPointType === "video" && entry.uri
+  );
+  const meetingLink = created.hangoutLink || videoEntry?.uri || null;
+
+  return {
+    ok: true,
+    eventId: created.id,
+    htmlLink: created.htmlLink || null,
+    meetingLink,
+    requestId,
+  };
+}
