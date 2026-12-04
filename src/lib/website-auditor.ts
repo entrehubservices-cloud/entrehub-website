@@ -140,7 +140,7 @@ export async function runLiveWebsiteAudit({
 
   const imgTags = html.match(/<img\b[^>]*>/gi) || [];
   const lazyImgs = imgTags.filter((tag) => /loading=["']lazy["']/i.test(tag)).length;
-  const modernImgs = imgTags.filter((tag) => /\.(webp|avif)\b|/_next\/image/i.test(tag)).length;
+  const modernImgs = imgTags.filter((tag) => /\.(webp|avif)\b|\/_next\/image/i.test(tag)).length;
   const htmlKb = Math.round(Buffer.byteLength(html, 'utf8') / 1024);
 
   const hasForm = /<form\b/i.test(html);
