@@ -200,6 +200,8 @@ model WebinarRegistration {
   emailDeliveryError  String?
   emailSentAt         DateTime?
   reminderSentAt      DateTime?
+  reminder2DaySentAt  DateTime?
+  reminder1DaySentAt  DateTime?
 
   // Relation to Webinar
   webinarId           String?
@@ -237,7 +239,7 @@ model Webinar {
   status                  String    @default("DRAFT")
   isActive                Boolean   @default(true)
   isFree                  Boolean   @default(true)
-  remindersEnabled        Boolean   @default(false)
+  remindersEnabled        Boolean   @default(true)
   googleCalendarEventId   String?
   googleCalendarHtmlLink  String?
   googleMeetRequestId     String?

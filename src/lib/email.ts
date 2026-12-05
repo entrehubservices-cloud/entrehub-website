@@ -416,3 +416,111 @@ export async function sendDiscoveryBookingConfirmation({
     return { status: "FAILED", error: message };
   }
 }
+
+export async function sendWebinarReminderEmail({
+  webinarId,
+  registrationId,
+  stage,
+  email,
+  firstName,
+  webinarTitle,
+  scheduledAt,
+  endsAt,
+  eventTimezone = "Africa/Lagos",
+  meetingLink,
+  location,
+  format = "ONLINE",
+  eventUrl,
+}: {
+  webinarId: string;
+  registrationId: string;
+  stage: "2_DAYS" | "1_DAY";
+  email: string;
+  firstName: string;
+  webinarTitle: string;
+  scheduledAt: Date;
+  endsAt?: Date;
+  eventTimezone?: string;
+  meetingLink?: string | null;
+  location?: string | null;
+  format?: string;
+  eventUrl: string;
+}): Promise<EmailDeliveryResult> {
+  const integration = getEmailIntegrationStatus();
+  if (!integration.configured || !integration.senderAddress) {
+    return { status: "SKIPPED_UNCONFIGURED", error: integration.reason };
+  }
+
+  const safeFirstName = escapeHtml(firstName);
+  const safeTitle = escapeHtml(webinarTitle);
+  const formattedSchedule = formatDateInTimeZone(scheduledAt, eventTimezone);
+  const safeMeet = meetingLink ? escapeHtml(meetingLink) : null;
+  const safeLocation = location ? escapeHtml(location) : null;
+  const leadText =
+    stage === "2_DAYS"
+      ? `This is a friendly reminder that <strong>${safeTitle}</strong> is in <strong>2 days</strong>.`
+      : `This is a friendly reminder that <strong>${safeTitle}</strong> is <strong>tomorrow</strong>.`;
+  const subject =
+    stage === "2_DAYS"
+      ? `Reminder: 2 days until ${webinarTitle}`
+      : `Reminder: Tomorrow — ${webinarTitle}`;
+
+  const icsContent = buildIcsInvite({
+    uid: `entrehub-webinar-reminder-${webinarId}-${registrationId}`,
+    title: webinarTitle,
+    description: meetingLink
+      ? `Join via Google Meet: ${meetingLink}`
+      : `ENTREHUB SERVICES LTD event (${location || "Online"})`,
+    location: meetingLink || location || "Online",
+    startTime: scheduledAt,
+    endTime: endsAt || new Date(scheduledAt.getTime() + 60 * 60 * 1000),
+  });
+
+  const venueHtml = safeMeet
+    ? `<p><strong>Meeting link (Google Meet):</strong> <a href="${safeMeet}" style="color: #1d4ed8;">${safeMeet}</a></p>
+       <div style="margin: 18px 0;">
+         <a href="${safeMeet}" style="background: #0e1b36; color: #ffffff; padding: 12px 22px; text-decoration: none; border-radius: 8px; font-weight: 700; display: inline-block;">Join Google Meet</a>
+       </div>`
+    : format === "IN_PERSON" && safeLocation
+      ? `<p><strong>Venue:</strong> ${safeLocation}</p>`
+      : `<p>Check the <a href="${escapeHtml(eventUrl)}" style="color: #1d4ed8;">event page</a> for joining details.</p>`;
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
+      <div style="background: #0e1b36; color: #ffffff; padding: 20px 24px; border-radius: 12px 12px 0 0;">
+        <p style="margin: 0 0 4px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: #fcd34d; font-weight: 700;">ENTREHUB SERVICES LTD</p>
+        <h1 style="margin: 0; font-size: 20px;">${stage === "2_DAYS" ? "2-Day Event Reminder" : "Tomorrow's Event Reminder"}</h1>
+      </div>
+      <div style="border: 1px solid #e2e8f0; border-top: none; padding: 22px 24px; border-radius: 0 0 12px 12px; background: #ffffff;">
+        <p style="margin-top: 0;">Hi ${safeFirstName},</p>
+        <p>${leadText}</p>
+        <p><strong>Date &amp; Time:</strong> ${escapeHtml(formattedSchedule)} (${escapeHtml(eventTimezone)})</p>
+        ${venueHtml}
+        <p style="font-size: 13px; color: #475569;">We have also attached the calendar file (.ics) in case you still need to save it to your calendar.</p>
+        <p style="margin-bottom: 0;">We look forward to seeing you there,<br><strong>ENTREHUB SERVICES LTD</strong><br>info@entrehubng.com</p>
+      </div>
+    </div>
+  `;
+
+  try {
+    const transporter = createSmtpTransporter();
+    await transporter.sendMail({
+      from: integration.senderAddress,
+      replyTo: "info@entrehubng.com",
+      to: email,
+      subject,
+      html,
+      attachments: [
+        {
+          filename: "entrehub-event.ics",
+          content: icsContent,
+          contentType: "text/calendar; method=PUBLISH; charset=UTF-8",
+        },
+      ],
+    });
+    return { status: "SENT" };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Reminder email send failed";
+    return { status: "FAILED", error: message };
+  }
+}

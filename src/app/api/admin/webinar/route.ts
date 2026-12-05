@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { slugifyEventTitle, webinarSchema } from "@/lib/validations/webinar";
 import { requireAdminRequest } from "@/lib/auth/admin-request";
-import { getGoogleCalendarIntegrationStatus } from "@/lib/google-calendar";
+import {
+  buildGoogleMeetRequestId,
+  createOrUpdateWebinarCalendarEvent,
+  getGoogleCalendarIntegrationStatus,
+} from "@/lib/google-calendar";
 import { getEmailIntegrationStatus } from "@/lib/email";
 
 async function resolveUniqueSlug(baseSlug: string, excludeId?: string): Promise<string> {
@@ -106,7 +110,52 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ webinar }, { status: 201 });
+    let finalWebinar = webinar;
+
+    // Auto-create Google Calendar event & Google Meet link when online/hybrid and no manual link was supplied
+    if (
+      (webinar.format === "ONLINE" || webinar.format === "HYBRID") &&
+      !webinar.meetingLink &&
+      getGoogleCalendarIntegrationStatus().configured
+    ) {
+      const requestId = buildGoogleMeetRequestId(webinar.id);
+      const syncResult = await createOrUpdateWebinarCalendarEvent({
+        id: webinar.id,
+        title: webinar.title,
+        description: webinar.description,
+        shortSummary: webinar.shortSummary,
+        scheduledAt: webinar.scheduledAt,
+        endsAt: webinar.endsAt,
+        timezone: webinar.timezone,
+        format: webinar.format,
+        location: webinar.location,
+        googleMeetRequestId: requestId,
+      });
+
+      if (syncResult.ok) {
+        finalWebinar = await prisma.webinar.update({
+          where: { id: webinar.id },
+          data: {
+            googleCalendarEventId: syncResult.eventId,
+            googleCalendarHtmlLink: syncResult.htmlLink,
+            googleMeetRequestId: syncResult.requestId,
+            meetingLink: syncResult.meetingLink || webinar.meetingLink,
+            googleCalendarSyncedAt: new Date(),
+            googleCalendarLastError: null,
+          },
+        });
+      } else {
+        finalWebinar = await prisma.webinar.update({
+          where: { id: webinar.id },
+          data: {
+            googleMeetRequestId: requestId,
+            googleCalendarLastError: syncResult.message.slice(0, 500),
+          },
+        });
+      }
+    }
+
+    return NextResponse.json({ webinar: finalWebinar }, { status: 201 });
   } catch (error: unknown) {
     console.error("Error creating webinar:", error);
     if (

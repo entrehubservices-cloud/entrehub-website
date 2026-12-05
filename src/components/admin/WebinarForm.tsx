@@ -99,7 +99,7 @@ export default function WebinarForm({
   const [capacity, setCapacity] = useState('');
   const [registrationClosesAt, setRegistrationClosesAt] = useState('');
   const [status, setStatus] = useState<'DRAFT' | 'PUBLISHED'>('DRAFT');
-  const [remindersEnabled, setRemindersEnabled] = useState(false);
+  const [remindersEnabled, setRemindersEnabled] = useState(true);
 
   useEffect(() => {
     setActiveTab('edit');
@@ -155,7 +155,7 @@ export default function WebinarForm({
       setCapacity('');
       setRegistrationClosesAt('');
       setStatus('DRAFT');
-      setRemindersEnabled(false);
+      setRemindersEnabled(true);
     }
   }, [webinar, isOpen]);
 
@@ -666,10 +666,10 @@ export default function WebinarForm({
                   htmlFor="remindersEnabled"
                   className="text-sm font-semibold text-slate-900 cursor-pointer"
                 >
-                  Enable optional reminder emails (for future scheduler)
+                  Send automatic reminders 2 days and 1 day before the event
                 </Label>
                 <p className="text-xs text-slate-500">
-                  Off by default. No reminder emails are sent unless explicitly enabled and email is configured.
+                  Sends every registered participant an email reminder with the Google Meet link and calendar invite 2 days before and 1 day before the session.
                 </p>
               </div>
             </div>

@@ -19,6 +19,9 @@ import {
   ExternalLink,
   RefreshCw,
   AlertCircle,
+  Bell,
+  Copy,
+  Video,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
@@ -44,6 +47,8 @@ interface WebinarRegistration {
   topicsOfInterest?: string[];
   subscribeUpdates?: boolean;
   emailDeliveryStatus?: string;
+  reminder2DaySentAt?: string | null;
+  reminder1DaySentAt?: string | null;
   createdAt: string;
 }
 
@@ -81,6 +86,7 @@ export default function WebinarManagementPage() {
   );
   const [isLoading, setIsLoading] = useState(true);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [runningReminders, setRunningReminders] = useState(false);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [selectedWebinar, setSelectedWebinar] = useState<Webinar | null>(null);
@@ -147,6 +153,43 @@ export default function WebinarManagementPage() {
       toast.error('Unable to reach Google Calendar sync endpoint');
     } finally {
       setSyncingId(null);
+    }
+  };
+
+  const handleRunDueReminders = async () => {
+    setRunningReminders(true);
+    const token = localStorage.getItem('admin_token');
+    try {
+      const res = await fetch('/api/cron/webinar-reminders', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        toast.success(
+          `Reminder check complete: ${data.sent2Day || 0} 2-day and ${data.sent1Day || 0} 1-day reminders sent.`
+        );
+      } else {
+        toast.error(data.error || 'Failed to run reminders');
+      }
+    } catch {
+      toast.error('Unable to reach reminder endpoint');
+    } finally {
+      setRunningReminders(false);
+    }
+  };
+
+  const copyRegistrationLink = async (webinar: Webinar) => {
+    const url = `${window.location.origin}/events/${webinar.slug || webinar.id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Registration link copied to clipboard');
+    } catch {
+      toast.error('Could not copy link');
     }
   };
 
@@ -258,16 +301,31 @@ export default function WebinarManagementPage() {
             Create free events, manage Google Meet links, and export registrants.
           </p>
         </div>
-        <Button
-          onClick={() => {
-            setSelectedWebinar(null);
-            setIsFormOpen(true);
-          }}
-          className="bg-navy hover:bg-navy-hover text-white gap-2 h-11 px-6 rounded-xl"
-        >
-          <Plus className="w-4 h-4" />
-          New Event
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={handleRunDueReminders}
+            disabled={runningReminders}
+            className="gap-2 h-11 px-4 rounded-xl border-gray-200"
+          >
+            {runningReminders ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Bell className="w-4 h-4 text-navy" />
+            )}
+            Send Due Reminders
+          </Button>
+          <Button
+            onClick={() => {
+              setSelectedWebinar(null);
+              setIsFormOpen(true);
+            }}
+            className="bg-navy hover:bg-navy-hover text-white gap-2 h-11 px-6 rounded-xl"
+          >
+            <Plus className="w-4 h-4" />
+            New Event
+          </Button>
+        </div>
       </div>
 
       {integrations && (
@@ -345,6 +403,12 @@ export default function WebinarManagementPage() {
                       {webinar.category || 'Webinar'} ·{' '}
                       {webinar.format || 'ONLINE'}
                     </span>
+                    {webinar.remindersEnabled && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-navy text-xs font-semibold border border-blue-100">
+                        <Bell className="w-3 h-3" />
+                        2d &amp; 1d Reminders ON
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-wrap gap-4 text-sm text-gray-500">
                     <span className="flex items-center gap-1.5">
@@ -359,6 +423,17 @@ export default function WebinarManagementPage() {
                       <Users className="w-4 h-4 text-navy" />
                       {capacityLabel}
                     </button>
+                    {webinar.meetingLink && (
+                      <a
+                        href={webinar.meetingLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 font-medium text-navy underline underline-offset-2"
+                      >
+                        <Video className="w-4 h-4" />
+                        Google Meet link
+                      </a>
+                    )}
                   </div>
                   {webinar.googleCalendarLastError && (
                     <p className="text-xs text-amber-700">
@@ -369,15 +444,26 @@ export default function WebinarManagementPage() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   {isPublished && (
-                    <a
-                      href={`/events/${webinar.slug || webinar.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex h-10 items-center gap-1.5 rounded-md border border-gray-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      View
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => copyRegistrationLink(webinar)}
+                        className="gap-1.5 h-10 px-3 border-gray-200"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        Copy Link
+                      </Button>
+                      <a
+                        href={`/events/${webinar.slug || webinar.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex h-10 items-center gap-1.5 rounded-md border border-gray-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        View
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </>
                   )}
                   <Button
                     variant="outline"
@@ -521,9 +607,29 @@ export default function WebinarManagementPage() {
                             </p>
                           </div>
                         </div>
-                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
-                          Email: {reg.emailDeliveryStatus || 'NOT_CONFIGURED'}
-                        </span>
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+                            Confirm: {reg.emailDeliveryStatus || 'NOT_CONFIGURED'}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                              reg.reminder2DaySentAt
+                                ? 'bg-green-50 text-green-700'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            2d Reminder: {reg.reminder2DaySentAt ? 'Sent' : 'Pending'}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                              reg.reminder1DaySentAt
+                                ? 'bg-green-50 text-green-700'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            1d Reminder: {reg.reminder1DaySentAt ? 'Sent' : 'Pending'}
+                          </span>
+                        </div>
                       </div>
 
                       <div className="grid md:grid-cols-2 gap-y-3 gap-x-6 pt-2">
