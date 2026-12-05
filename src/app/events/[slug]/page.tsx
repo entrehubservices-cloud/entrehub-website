@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Calendar, Clock, MapPin, Users, Video, User } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { toPublicEvent } from "@/lib/events";
+import { formatTicketPrice } from "@/lib/paystack";
 import { formatDateInTimeZone } from "@/lib/email";
 import { jsonLd, siteUrl } from "@/lib/seo";
 import Navigation from "@/components/navigation";
@@ -62,6 +63,11 @@ export default async function EventDetailPage(props: {
   }
 
   const event = toPublicEvent(record, new Date());
+  const priceLabel = formatTicketPrice(
+    event.ticketPrice,
+    event.ticketCurrency,
+    event.isFree
+  );
   const formattedStart = formatDateInTimeZone(
     new Date(event.scheduledAt),
     event.timezone
@@ -128,7 +134,7 @@ export default async function EventDetailPage(props: {
                 {event.category}
               </span>
               <span className="rounded-full bg-amber-50 px-3 py-1 text-amber-800 ring-1 ring-amber-200">
-                Free
+                {priceLabel}
               </span>
               <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">
                 {event.format === "ONLINE"
@@ -210,7 +216,7 @@ export default async function EventDetailPage(props: {
                         Capacity &amp; Admission
                       </p>
                       <p>
-                        Free ·{" "}
+                        {priceLabel} ·{" "}
                         {event.capacity === null
                           ? "Open registration"
                           : event.spotsRemaining === 0
@@ -268,6 +274,9 @@ export default async function EventDetailPage(props: {
                     eventId={event.id}
                     eventTitle={event.title}
                     defaultTimezone={event.timezone}
+                    isFree={event.isFree}
+                    ticketPrice={event.ticketPrice}
+                    ticketCurrency={event.ticketCurrency}
                   />
                 ) : (
                   <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 text-center space-y-3">

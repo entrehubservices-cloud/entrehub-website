@@ -112,7 +112,10 @@ export async function PUT(
         registrationClosesAt: validatedData.registrationClosesAt ?? null,
         status,
         isActive,
-        isFree: true,
+        isFree: validatedData.isFree,
+        ticketPrice: validatedData.isFree ? null : (validatedData.ticketPrice ?? null),
+        ticketCurrency: validatedData.ticketCurrency || "NGN",
+        paymentInstructions: validatedData.paymentInstructions || null,
         remindersEnabled: validatedData.remindersEnabled,
       },
     });

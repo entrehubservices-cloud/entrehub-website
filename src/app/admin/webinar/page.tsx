@@ -29,6 +29,7 @@ import WebinarForm, { type AdminWebinarRecord } from '@/components/admin/Webinar
 import { DeleteConfirmationModal } from '@/components/admin/DeleteConfirmationModal';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import { formatTicketPrice } from '@/lib/paystack';
 
 interface WebinarRegistration {
   id: string;
@@ -49,6 +50,10 @@ interface WebinarRegistration {
   emailDeliveryStatus?: string;
   reminder2DaySentAt?: string | null;
   reminder1DaySentAt?: string | null;
+  paymentStatus?: string;
+  paymentAmount?: number | null;
+  paymentCurrency?: string | null;
+  ticketCode?: string | null;
   createdAt: string;
 }
 
@@ -77,6 +82,10 @@ interface IntegrationSummary {
     senderAddress: string | null;
     reason?: string;
   };
+  paystack?: {
+    configured: boolean;
+    missingEnvVars: string[];
+  };
 }
 
 export default function WebinarManagementPage() {
@@ -86,6 +95,7 @@ export default function WebinarManagementPage() {
   );
   const [isLoading, setIsLoading] = useState(true);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [confirmingRegId, setConfirmingRegId] = useState<string | null>(null);
   const [runningReminders, setRunningReminders] = useState(false);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -180,6 +190,31 @@ export default function WebinarManagementPage() {
       toast.error('Unable to reach reminder endpoint');
     } finally {
       setRunningReminders(false);
+    }
+  };
+
+  const handleConfirmManualPayment = async (registrationId: string, webinarId: string) => {
+    setConfirmingRegId(registrationId);
+    const token = localStorage.getItem('admin_token');
+    try {
+      const res = await fetch(
+        `/api/admin/webinar/registrations/${registrationId}/confirm-payment`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        toast.success('Payment confirmed and Google Meet ticket emailed');
+        await fetchWebinarDetails(webinarId);
+      } else {
+        toast.error(data.error || 'Could not confirm payment');
+      }
+    } catch {
+      toast.error('Unable to reach payment confirmation endpoint');
+    } finally {
+      setConfirmingRegId(null);
     }
   };
 
@@ -329,7 +364,7 @@ export default function WebinarManagementPage() {
       </div>
 
       {integrations && (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
             <div className="flex items-center gap-2 font-semibold text-slate-900">
               {integrations.googleCalendar.configured ? (
@@ -342,7 +377,7 @@ export default function WebinarManagementPage() {
             <p className="mt-1 text-xs text-slate-600">
               {integrations.googleCalendar.configured
                 ? `Configured (Calendar: ${integrations.googleCalendar.calendarId})`
-                : `Not configured. Missing server env vars: ${integrations.googleCalendar.missingEnvVars.join(', ')}`}
+                : `Not configured. Missing: ${integrations.googleCalendar.missingEnvVars.join(', ')}`}
             </p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
@@ -352,12 +387,23 @@ export default function WebinarManagementPage() {
               ) : (
                 <AlertCircle className="h-4 w-4 text-amber-600" />
               )}
-              Registration Confirmation Email
+              Event Emails (events@entrehubng.com)
             </div>
             <p className="mt-1 text-xs text-slate-600">
               {integrations.email.configured
-                ? `Active from ${integrations.email.senderAddress}`
+                ? 'Active via Resend (confirmations + 2d & 1d reminders)'
                 : integrations.email.reason}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+            <div className="flex items-center gap-2 font-semibold text-slate-900">
+              <CheckCircle2 className="h-4 w-4 text-green-600" />
+              Event Ticketing (Free &amp; Paid)
+            </div>
+            <p className="mt-1 text-xs text-slate-600">
+              {integrations.paystack?.configured
+                ? 'Free & Paid tickets active (Paystack online checkout enabled)'
+                : 'Free & Paid tickets active (manual payment confirmation mode; online gateway optional later)'}
             </p>
           </div>
         </div>
@@ -397,7 +443,11 @@ export default function WebinarManagementPage() {
                       </span>
                     )}
                     <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-semibold border border-amber-200">
-                      Free
+                      {formatTicketPrice(
+                        webinar.ticketPrice,
+                        webinar.ticketCurrency,
+                        webinar.isFree ?? true
+                      )}
                     </span>
                     <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium">
                       {webinar.category || 'Webinar'} ·{' '}
@@ -608,6 +658,22 @@ export default function WebinarManagementPage() {
                           </div>
                         </div>
                         <div className="flex flex-wrap justify-end gap-1.5">
+                          {reg.ticketCode && (
+                            <span className="rounded-full bg-blue-50 px-2.5 py-1 font-mono text-xs font-semibold text-navy">
+                              {reg.ticketCode}
+                            </span>
+                          )}
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                              reg.paymentStatus === 'PAID'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : reg.paymentStatus === 'PENDING_PAYMENT'
+                                  ? 'bg-amber-50 text-amber-800'
+                                  : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {reg.paymentStatus || 'FREE'}
+                          </span>
                           <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
                             Confirm: {reg.emailDeliveryStatus || 'NOT_CONFIGURED'}
                           </span>
@@ -631,6 +697,29 @@ export default function WebinarManagementPage() {
                           </span>
                         </div>
                       </div>
+
+                      {reg.paymentStatus === 'PENDING_PAYMENT' && (
+                        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2.5">
+                          <span className="text-xs font-medium text-amber-900">
+                            Awaiting payment confirmation ({formatTicketPrice(reg.paymentAmount, reg.paymentCurrency || 'NGN', false)})
+                          </span>
+                          <Button
+                            size="sm"
+                            disabled={confirmingRegId === reg.id}
+                            onClick={() =>
+                              handleConfirmManualPayment(
+                                reg.id,
+                                selectedWebinarWithRegistrants.id
+                              )
+                            }
+                            className="h-8 bg-navy text-xs text-white hover:bg-navy-hover"
+                          >
+                            {confirmingRegId === reg.id
+                              ? 'Confirming...'
+                              : 'Confirm Payment & Send Ticket'}
+                          </Button>
+                        </div>
+                      )}
 
                       <div className="grid md:grid-cols-2 gap-y-3 gap-x-6 pt-2">
                         <div className="flex items-center gap-2.5 text-sm text-gray-600">

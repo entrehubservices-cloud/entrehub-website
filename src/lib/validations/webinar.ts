@@ -10,6 +10,7 @@ export const eventCategories = [
 
 export const eventFormats = ["ONLINE", "IN_PERSON", "HYBRID"] as const;
 export const eventStatuses = ["DRAFT", "PUBLISHED"] as const;
+export const eventCurrencies = ["NGN", "USD", "GBP", "EUR"] as const;
 
 export const eventTimezones = [
   { value: "Africa/Lagos", label: "Africa/Lagos (WAT, UTC+1)" },
@@ -114,10 +115,30 @@ export const webinarSchema = z
     registrationClosesAt: optionalDateSchema,
     status: z.enum(eventStatuses).default("DRAFT"),
     isActive: z.boolean().optional(),
-    isFree: z.literal(true).default(true),
-    remindersEnabled: z.boolean().default(false),
+    isFree: z.boolean().default(true),
+    ticketPrice: z
+      .union([z.number(), z.string(), z.null(), z.undefined()])
+      .transform((val) => {
+        if (val === null || val === undefined || val === "") return null;
+        const n = typeof val === "number" ? val : Number(val);
+        return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
+      })
+      .refine(
+        (val) => val === null || (Number.isFinite(val) && val > 0 && val <= 100000000),
+        "Ticket price must be greater than 0"
+      ),
+    ticketCurrency: z.enum(eventCurrencies).default("NGN"),
+    paymentInstructions: z.string().trim().max(2000).optional().or(z.literal("")),
+    remindersEnabled: z.boolean().default(true),
   })
   .superRefine((data, ctx) => {
+    if (!data.isFree && (!data.ticketPrice || data.ticketPrice <= 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["ticketPrice"],
+        message: "Paid events require a ticket price greater than 0",
+      });
+    }
     const resolvedEndsAt =
       data.endsAt instanceof Date
         ? data.endsAt

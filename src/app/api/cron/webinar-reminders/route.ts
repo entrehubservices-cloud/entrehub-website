@@ -30,7 +30,11 @@ async function runDueReminders(options?: {
       scheduledAt: { gt: now },
     },
     include: {
-      registrations: true,
+      registrations: {
+        where: {
+          paymentStatus: { in: ["FREE", "PAID"] },
+        },
+      },
     },
   });
 

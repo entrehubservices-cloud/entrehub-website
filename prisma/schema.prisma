@@ -202,6 +202,12 @@ model WebinarRegistration {
   reminderSentAt      DateTime?
   reminder2DaySentAt  DateTime?
   reminder1DaySentAt  DateTime?
+  paymentStatus       String    @default("FREE")
+  paymentAmount       Float?
+  paymentCurrency     String?
+  paymentReference    String?   @unique
+  paidAt              DateTime?
+  ticketCode          String?   @unique
 
   // Relation to Webinar
   webinarId           String?
@@ -239,6 +245,9 @@ model Webinar {
   status                  String    @default("DRAFT")
   isActive                Boolean   @default(true)
   isFree                  Boolean   @default(true)
+  ticketPrice             Float?
+  ticketCurrency          String    @default("NGN")
+  paymentInstructions     String?   @db.Text
   remindersEnabled        Boolean   @default(true)
   googleCalendarEventId   String?
   googleCalendarHtmlLink  String?

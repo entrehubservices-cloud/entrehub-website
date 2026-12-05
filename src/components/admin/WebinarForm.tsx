@@ -27,10 +27,12 @@ import MediaUploader from '@/components/admin/MediaUploader';
 import DateTimePopoverPicker from '@/components/admin/DateTimePopoverPicker';
 import {
   eventCategories,
+  eventCurrencies,
   eventFormats,
   eventTimezones,
   slugifyEventTitle,
 } from '@/lib/validations/webinar';
+import { formatTicketPrice } from '@/lib/paystack';
 
 export interface AdminWebinarRecord {
   id?: string;
@@ -54,6 +56,9 @@ export interface AdminWebinarRecord {
   status?: string;
   isActive: boolean;
   isFree?: boolean;
+  ticketPrice?: number | null;
+  ticketCurrency?: string;
+  paymentInstructions?: string | null;
   remindersEnabled?: boolean;
 }
 
@@ -103,6 +108,10 @@ export default function WebinarForm({
   const [capacity, setCapacity] = useState('');
   const [registrationClosesAt, setRegistrationClosesAt] = useState('');
   const [status, setStatus] = useState<'DRAFT' | 'PUBLISHED'>('DRAFT');
+  const [isFree, setIsFree] = useState(true);
+  const [ticketPrice, setTicketPrice] = useState('');
+  const [ticketCurrency, setTicketCurrency] = useState<'NGN' | 'USD' | 'GBP' | 'EUR'>('NGN');
+  const [paymentInstructions, setPaymentInstructions] = useState('');
   const [remindersEnabled, setRemindersEnabled] = useState(true);
 
   useEffect(() => {
@@ -139,6 +148,16 @@ export default function WebinarForm({
           ? 'PUBLISHED'
           : 'DRAFT'
       );
+      setIsFree(webinar.isFree ?? true);
+      setTicketPrice(
+        typeof webinar.ticketPrice === 'number' && webinar.ticketPrice > 0
+          ? String(webinar.ticketPrice)
+          : ''
+      );
+      setTicketCurrency(
+        (webinar.ticketCurrency as 'NGN' | 'USD' | 'GBP' | 'EUR') || 'NGN'
+      );
+      setPaymentInstructions(webinar.paymentInstructions || '');
       setRemindersEnabled(Boolean(webinar.remindersEnabled));
     } else {
       setTitle('');
@@ -161,6 +180,10 @@ export default function WebinarForm({
       setCapacity('');
       setRegistrationClosesAt('');
       setStatus('DRAFT');
+      setIsFree(true);
+      setTicketPrice('');
+      setTicketCurrency('NGN');
+      setPaymentInstructions('');
       setRemindersEnabled(true);
     }
   }, [webinar, isOpen]);
@@ -197,6 +220,9 @@ export default function WebinarForm({
     }
     if (capacity && (!Number.isInteger(Number(capacity)) || Number(capacity) < 1)) {
       return 'Capacity must be a positive whole number.';
+    }
+    if (!isFree && (!ticketPrice || Number(ticketPrice) <= 0)) {
+      return 'Enter a valid ticket price greater than 0 for a paid event.';
     }
     if (status === 'PUBLISHED') {
       if (!shortSummary.trim() && !description.trim()) {
@@ -249,7 +275,10 @@ export default function WebinarForm({
           : null,
         status,
         isActive: status === 'PUBLISHED',
-        isFree: true,
+        isFree,
+        ticketPrice: isFree ? null : Number(ticketPrice),
+        ticketCurrency,
+        paymentInstructions: isFree ? '' : paymentInstructions.trim(),
         remindersEnabled,
       };
 
@@ -333,7 +362,7 @@ export default function WebinarForm({
                   {category}
                 </span>
                 <span className="rounded-full bg-amber-50 px-3 py-1 text-amber-800 ring-1 ring-amber-200">
-                  Free
+                  {formatTicketPrice(ticketPrice ? Number(ticketPrice) : null, ticketCurrency, isFree)}
                 </span>
                 <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">
                   {format === 'ONLINE'
@@ -396,13 +425,84 @@ export default function WebinarForm({
               </div>
             )}
 
-            <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-sm">
-              <span className="font-medium text-slate-800">
-                Admission Price: <strong className="text-navy">Free</strong>
-              </span>
-              <span className="text-xs text-slate-600">
-                Paid ticketing is disabled
-              </span>
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-sm font-semibold text-slate-900">
+                  Ticketing &amp; Admission *
+                </Label>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsFree(true)}
+                    className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                      isFree
+                        ? 'bg-navy text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Free Event
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsFree(false)}
+                    className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                      !isFree
+                        ? 'bg-navy text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Paid Ticket
+                  </button>
+                </div>
+              </div>
+
+              {!isFree && (
+                <div className="grid gap-3 pt-1 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="ticketCurrency">Currency *</Label>
+                    <select
+                      id="ticketCurrency"
+                      value={ticketCurrency}
+                      onChange={(e) =>
+                        setTicketCurrency(e.target.value as (typeof eventCurrencies)[number])
+                      }
+                      className="flex h-10 w-full rounded-md border border-input bg-white px-3 text-sm"
+                    >
+                      <option value="NGN">NGN (₦ — Nigerian Naira)</option>
+                      <option value="USD">USD ($ — US Dollar)</option>
+                      <option value="GBP">GBP (£ — British Pound)</option>
+                      <option value="EUR">EUR (€ — Euro)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="ticketPrice">Ticket Fee *</Label>
+                    <Input
+                      id="ticketPrice"
+                      type="number"
+                      min={1}
+                      step="any"
+                      required={!isFree}
+                      placeholder={ticketCurrency === 'NGN' ? 'e.g., 15000' : 'e.g., 25'}
+                      value={ticketPrice}
+                      onChange={(e) => setTicketPrice(e.target.value)}
+                      className="bg-white"
+                    />
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
+                    <Label htmlFor="paymentInstructions">
+                      Bank Transfer / Manual Payment Instructions (optional fallback)
+                    </Label>
+                    <Textarea
+                      id="paymentInstructions"
+                      rows={2}
+                      placeholder="Shown if Paystack is not configured (e.g. Bank name, Account number, Account name)..."
+                      value={paymentInstructions}
+                      onChange={(e) => setPaymentInstructions(e.target.value)}
+                      className="bg-white"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">

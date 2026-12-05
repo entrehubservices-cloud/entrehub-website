@@ -72,6 +72,9 @@ export interface PublicEventDTO {
   spotsRemaining: number | null;
   registrationClosesAt: string | null;
   isFree: boolean;
+  ticketPrice: number | null;
+  ticketCurrency: string;
+  paymentInstructions: string | null;
   isOpen: boolean;
   isFull: boolean;
   isClosed: boolean;
@@ -101,6 +104,9 @@ export function toPublicEvent(
     status?: string;
     isActive: boolean;
     isFree?: boolean;
+    ticketPrice?: number | null;
+    ticketCurrency?: string;
+    paymentInstructions?: string | null;
     _count?: { registrations: number };
   },
   now = new Date()
@@ -146,6 +152,9 @@ export function toPublicEvent(
       ? new Date(webinar.registrationClosesAt).toISOString()
       : null,
     isFree: webinar.isFree ?? true,
+    ticketPrice: webinar.isFree === false ? (webinar.ticketPrice ?? null) : null,
+    ticketCurrency: webinar.ticketCurrency || "NGN",
+    paymentInstructions: webinar.paymentInstructions ?? null,
     isOpen: state.isOpen,
     isFull: state.isFull,
     isClosed: state.isClosed,

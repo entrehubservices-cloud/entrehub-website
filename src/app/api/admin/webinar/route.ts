@@ -8,6 +8,7 @@ import {
   getGoogleCalendarIntegrationStatus,
 } from "@/lib/google-calendar";
 import { getEmailIntegrationStatus } from "@/lib/email";
+import { getPaystackStatus } from "@/lib/paystack";
 
 async function resolveUniqueSlug(baseSlug: string, excludeId?: string): Promise<string> {
   const cleanBase = baseSlug || "entrehub-event";
@@ -50,6 +51,7 @@ export async function GET(request: NextRequest) {
       integrations: {
         googleCalendar: getGoogleCalendarIntegrationStatus(),
         email: getEmailIntegrationStatus(),
+        paystack: getPaystackStatus(),
       },
     });
   } catch (error) {
@@ -105,7 +107,10 @@ export async function POST(request: NextRequest) {
         registrationClosesAt: validatedData.registrationClosesAt ?? null,
         status,
         isActive,
-        isFree: true,
+        isFree: validatedData.isFree,
+        ticketPrice: validatedData.isFree ? null : (validatedData.ticketPrice ?? null),
+        ticketCurrency: validatedData.ticketCurrency || "NGN",
+        paymentInstructions: validatedData.paymentInstructions || null,
         remindersEnabled: validatedData.remindersEnabled,
       },
     });

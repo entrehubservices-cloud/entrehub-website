@@ -5,6 +5,13 @@ import { sendWebinarConfirmation } from "@/lib/email";
 import { generateCalendarLinks } from "@/lib/calendar";
 import { getEventCapacityState } from "@/lib/events";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import {
+  formatTicketPrice,
+  generatePaymentReference,
+  generateTicketCode,
+  initializePaystackTransaction,
+} from "@/lib/paystack";
+import { siteUrl } from "@/lib/seo";
 
 const REGISTER_RATE_LIMIT = 10;
 const REGISTER_WINDOW_MS = 15 * 60 * 1000;
@@ -91,10 +98,9 @@ export async function POST(request: NextRequest) {
           email: validatedData.email,
         },
       },
-      select: { id: true },
     });
 
-    if (existing) {
+    if (existing && existing.paymentStatus !== "PENDING_PAYMENT") {
       return NextResponse.json(
         {
           error:
@@ -104,26 +110,108 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const registration = await prisma.webinarRegistration.create({
-      data: {
-        firstName: validatedData.firstName,
-        lastName: validatedData.lastName,
+    const isPaidEvent = !webinar.isFree && Boolean(webinar.ticketPrice && webinar.ticketPrice > 0);
+    const ticketCode = existing?.ticketCode || generateTicketCode();
+    const paymentReference = isPaidEvent ? generatePaymentReference() : null;
+
+    const registration = existing
+      ? await prisma.webinarRegistration.update({
+          where: { id: existing.id },
+          data: {
+            firstName: validatedData.firstName,
+            lastName: validatedData.lastName,
+            phone: validatedData.phone || null,
+            companyName: validatedData.companyName || null,
+            timezone: validatedData.timezone || webinar.timezone || "Africa/Lagos",
+            paymentStatus: isPaidEvent ? "PENDING_PAYMENT" : "FREE",
+            paymentAmount: isPaidEvent ? webinar.ticketPrice : null,
+            paymentCurrency: isPaidEvent ? webinar.ticketCurrency : null,
+            paymentReference,
+            ticketCode,
+          },
+        })
+      : await prisma.webinarRegistration.create({
+          data: {
+            firstName: validatedData.firstName,
+            lastName: validatedData.lastName,
+            email: validatedData.email,
+            phone: validatedData.phone || null,
+            jobTitle: validatedData.jobTitle || null,
+            companyName: validatedData.companyName || null,
+            country: validatedData.country || "Nigeria",
+            state: validatedData.state || null,
+            city: validatedData.city || null,
+            industry: validatedData.industry || "Other",
+            timezone: validatedData.timezone || webinar.timezone || "Africa/Lagos",
+            howDidYouHear: validatedData.howDidYouHear || null,
+            topicsOfInterest: validatedData.topicsOfInterest,
+            agreeToTerms: validatedData.agreeToTerms,
+            subscribeUpdates: Boolean(validatedData.subscribeUpdates),
+            webinarId: webinar.id,
+            paymentStatus: isPaidEvent ? "PENDING_PAYMENT" : "FREE",
+            paymentAmount: isPaidEvent ? webinar.ticketPrice : null,
+            paymentCurrency: isPaidEvent ? webinar.ticketCurrency : null,
+            paymentReference,
+            ticketCode,
+          },
+        });
+
+    if (isPaidEvent && webinar.ticketPrice && paymentReference) {
+      const eventSlug = webinar.slug || webinar.id;
+      const callbackUrl = `${siteUrl}/events/${encodeURIComponent(eventSlug)}?payment_ref=${encodeURIComponent(paymentReference)}`;
+      const paystack = await initializePaystackTransaction({
         email: validatedData.email,
-        phone: validatedData.phone || null,
-        jobTitle: validatedData.jobTitle || null,
-        companyName: validatedData.companyName || null,
-        country: validatedData.country || "Nigeria",
-        state: validatedData.state || null,
-        city: validatedData.city || null,
-        industry: validatedData.industry || "Other",
-        timezone: validatedData.timezone || webinar.timezone || "Africa/Lagos",
-        howDidYouHear: validatedData.howDidYouHear || null,
-        topicsOfInterest: validatedData.topicsOfInterest,
-        agreeToTerms: validatedData.agreeToTerms,
-        subscribeUpdates: Boolean(validatedData.subscribeUpdates),
-        webinarId: webinar.id,
-      },
-    });
+        amount: webinar.ticketPrice,
+        currency: webinar.ticketCurrency || "NGN",
+        reference: paymentReference,
+        callbackUrl,
+        metadata: {
+          registrationId: registration.id,
+          webinarId: webinar.id,
+          ticketCode,
+          attendeeName: `${validatedData.firstName} ${validatedData.lastName}`,
+        },
+      });
+
+      if (paystack.ok) {
+        return NextResponse.json(
+          {
+            requiresPayment: true,
+            paymentProvider: "PAYSTACK",
+            authorizationUrl: paystack.authorizationUrl,
+            reference: paystack.reference,
+            ticketCode,
+            priceFormatted: formatTicketPrice(
+              webinar.ticketPrice,
+              webinar.ticketCurrency,
+              false
+            ),
+          },
+          { status: 201 }
+        );
+      }
+
+      // Graceful manual payment fallback when Paystack is not configured yet
+      return NextResponse.json(
+        {
+          requiresPayment: true,
+          manualPayment: true,
+          id: registration.id,
+          ticketCode,
+          reference: paymentReference,
+          priceFormatted: formatTicketPrice(
+            webinar.ticketPrice,
+            webinar.ticketCurrency,
+            false
+          ),
+          paymentInstructions:
+            webinar.paymentInstructions ||
+            "Please complete your ticket payment and reply to events@entrehubng.com with your ticket code. Once confirmed, we will email your Google Meet link and calendar invite immediately.",
+          paystackNote: paystack.configured ? paystack.message : undefined,
+        },
+        { status: 201 }
+      );
+    }
 
     const webinarDate = new Date(webinar.scheduledAt);
     const endDate = webinar.endsAt
@@ -187,6 +275,8 @@ export async function POST(request: NextRequest) {
       {
         message: "Registration successful!",
         id: registration.id,
+        ticketCode,
+        paymentStatus: "FREE",
         calendarLinks,
         emailDeliveryStatus: emailResult.status,
         event: {
