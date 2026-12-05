@@ -9,19 +9,22 @@ import {
 } from '@/components/ui/dialog';
 import {
   Loader2,
-  Calendar as CalendarIcon,
   Link as LinkIcon,
   MapPin,
   User,
   Eye,
   Edit3,
   Tag,
+  Video,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
+import MediaUploader from '@/components/admin/MediaUploader';
+import DateTimePopoverPicker from '@/components/admin/DateTimePopoverPicker';
 import {
   eventCategories,
   eventFormats,
@@ -92,6 +95,7 @@ export default function WebinarForm({
   const [timezone, setTimezone] = useState('Africa/Lagos');
   const [format, setFormat] = useState<'ONLINE' | 'IN_PERSON' | 'HYBRID'>('ONLINE');
   const [meetingLink, setMeetingLink] = useState('');
+  const [showManualMeetInput, setShowManualMeetInput] = useState(false);
   const [location, setLocation] = useState('');
   const [speakerName, setSpeakerName] = useState('');
   const [speakerTitle, setSpeakerTitle] = useState('');
@@ -119,6 +123,7 @@ export default function WebinarForm({
         (webinar.format as 'ONLINE' | 'IN_PERSON' | 'HYBRID') || 'ONLINE'
       );
       setMeetingLink(webinar.meetingLink || '');
+      setShowManualMeetInput(false);
       setLocation(webinar.location || '');
       setSpeakerName(webinar.speakerName || '');
       setSpeakerTitle(webinar.speakerTitle || '');
@@ -148,6 +153,7 @@ export default function WebinarForm({
       setTimezone('Africa/Lagos');
       setFormat('ONLINE');
       setMeetingLink('');
+      setShowManualMeetInput(false);
       setLocation('');
       setSpeakerName('');
       setSpeakerTitle('');
@@ -465,40 +471,61 @@ export default function WebinarForm({
                 />
               </div>
 
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="coverImage">Cover Image URL (optional)</Label>
-                <Input
-                  id="coverImage"
-                  placeholder="https://... or /images/..."
-                  value={coverImage}
-                  onChange={(e) => setCoverImage(e.target.value)}
-                />
+              <div className="space-y-2 sm:col-span-2">
+                <Label>Cover Image (optional)</Label>
+                {coverImage ? (
+                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                      <img
+                        src={coverImage}
+                        alt="Webinar cover preview"
+                        className="h-44 w-full object-cover"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs text-slate-500">Cover image uploaded</span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCoverImage('')}
+                        className="gap-1.5 text-red-700 hover:bg-red-50 hover:text-red-800"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove &amp; upload another
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <MediaUploader
+                    mode="image"
+                    defaultCategory="social"
+                    onUploaded={(url) => setCoverImage(url)}
+                  />
+                )}
               </div>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
                 <Label htmlFor="scheduledAt">Start Date &amp; Time *</Label>
-                <div className="relative">
-                  <CalendarIcon className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
-                  <Input
-                    id="scheduledAt"
-                    type="datetime-local"
-                    required
-                    className="pl-9"
-                    value={scheduledAt}
-                    onChange={(e) => setScheduledAt(e.target.value)}
-                  />
-                </div>
+                <DateTimePopoverPicker
+                  id="scheduledAt"
+                  value={scheduledAt}
+                  onChange={setScheduledAt}
+                  placeholder="Pick start date & time"
+                  required
+                />
               </div>
 
               <div className="space-y-1.5">
                 <Label htmlFor="endsAt">End Date &amp; Time</Label>
-                <Input
+                <DateTimePopoverPicker
                   id="endsAt"
-                  type="datetime-local"
                   value={endsAt}
-                  onChange={(e) => setEndsAt(e.target.value)}
+                  onChange={setEndsAt}
+                  placeholder="Auto (+1 hr) or pick"
+                  allowClear
                 />
               </div>
 
@@ -538,22 +565,64 @@ export default function WebinarForm({
                 </select>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="meetingLink">
-                  Google Meet / Join Link (optional)
-                </Label>
-                <div className="relative">
-                  <LinkIcon className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
-                  <Input
-                    id="meetingLink"
-                    type="url"
-                    placeholder="https://meet.google.com/xxx-xxxx-xxx"
-                    className="pl-9"
-                    value={meetingLink}
-                    onChange={(e) => setMeetingLink(e.target.value)}
-                  />
+              {(format === 'ONLINE' || format === 'HYBRID') && (
+                <div className="space-y-1.5">
+                  <Label>Google Meet Link</Label>
+                  {!showManualMeetInput ? (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700">
+                      <div className="flex items-center gap-1.5 font-semibold text-navy">
+                        <Video className="h-3.5 w-3.5 shrink-0" />
+                        {meetingLink ? 'Google Meet link generated' : 'Auto-generated on save'}
+                      </div>
+                      {meetingLink ? (
+                        <a
+                          href={meetingLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1 block truncate font-medium text-navy underline"
+                        >
+                          {meetingLink}
+                        </a>
+                      ) : (
+                        <p className="mt-0.5 text-[11px] text-slate-600">
+                          A Google Calendar event &amp; Google Meet link will be created automatically when you save.
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowManualMeetInput(true)}
+                        className="mt-1.5 text-[11px] font-semibold text-slate-600 underline hover:text-navy"
+                      >
+                        Override link manually
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      <div className="relative">
+                        <LinkIcon className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
+                        <Input
+                          id="meetingLink"
+                          type="url"
+                          placeholder="Leave blank to auto-generate Google Meet"
+                          className="pl-9"
+                          value={meetingLink}
+                          onChange={(e) => setMeetingLink(e.target.value)}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMeetingLink('');
+                          setShowManualMeetInput(false);
+                        }}
+                        className="text-[11px] font-semibold text-navy underline"
+                      >
+                        Use automatic Google Meet link
+                      </button>
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
 
               {(format === 'IN_PERSON' || format === 'HYBRID') && (
                 <div className="space-y-1.5 sm:col-span-2">
@@ -629,11 +698,12 @@ export default function WebinarForm({
                 <Label htmlFor="registrationClosesAt">
                   Registration Closes At
                 </Label>
-                <Input
+                <DateTimePopoverPicker
                   id="registrationClosesAt"
-                  type="datetime-local"
                   value={registrationClosesAt}
-                  onChange={(e) => setRegistrationClosesAt(e.target.value)}
+                  onChange={setRegistrationClosesAt}
+                  placeholder="Optional close date"
+                  allowClear
                 />
               </div>
 
