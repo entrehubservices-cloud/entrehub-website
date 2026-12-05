@@ -5,6 +5,7 @@ import { requireAdminRequest } from "@/lib/auth/admin-request";
 import {
   buildGoogleMeetRequestId,
   createOrUpdateWebinarCalendarEvent,
+  deleteGoogleCalendarEvent,
   getGoogleCalendarIntegrationStatus,
 } from "@/lib/google-calendar";
 
@@ -201,6 +202,17 @@ export async function DELETE(
     const auth = await requireAdminRequest(request);
     if (!auth.ok) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
+    const existing = await prisma.webinar.findUnique({
+      where: { id: params.id },
+      select: { googleCalendarEventId: true },
+    });
+
+    if (existing?.googleCalendarEventId) {
+      await deleteGoogleCalendarEvent(existing.googleCalendarEventId).catch((err) => {
+        console.error("Failed to remove Google Calendar event on webinar delete:", err);
+      });
     }
 
     await prisma.webinar.delete({

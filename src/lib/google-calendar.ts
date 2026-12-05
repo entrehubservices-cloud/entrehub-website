@@ -350,3 +350,41 @@ export async function createDiscoveryBookingCalendarEvent(
     requestId,
   };
 }
+
+export async function deleteGoogleCalendarEvent(
+  eventId: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ ok: boolean; message?: string }> {
+  const status = getGoogleCalendarIntegrationStatus();
+  if (!status.configured || !eventId) {
+    return { ok: false, message: "Google Calendar API not configured or missing event ID." };
+  }
+
+  const tokenResult = await fetchGoogleAccessToken();
+  if (!tokenResult.ok) {
+    return {
+      ok: false,
+      message: "message" in tokenResult ? tokenResult.message : "Google OAuth token refresh failed.",
+    };
+  }
+
+  const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+    status.calendarId
+  )}/events/${encodeURIComponent(eventId)}`;
+
+  const response = await fetchImpl(url, {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${tokenResult.accessToken}`,
+    },
+  });
+
+  if (response.ok || response.status === 404 || response.status === 410) {
+    return { ok: true };
+  }
+
+  return {
+    ok: false,
+    message: `Google Calendar delete failed (${response.status}).`,
+  };
+}
