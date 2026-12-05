@@ -18,6 +18,7 @@ import {
   AlertTriangle,
   Flame,
 } from 'lucide-react';
+import PwaInstallButton from '@/components/admin/PwaInstallButton';
 
 interface AuditRecord {
   id: string;
@@ -520,6 +521,7 @@ export default function AdminLeadsPage() {
               </span>
             </div>
           ) : null}
+          <PwaInstallButton />
           <a
             href="/book"
             target="_blank"

@@ -1,0 +1,26 @@
+{
+  "id": "/admin/leads",
+  "name": "Entrehub Lead Engine",
+  "short_name": "Entrehub Leads",
+  "description": "Find businesses by trade and location, run website & AI readiness scorecards, send outreach emails, and manage booked calls.",
+  "start_url": "/admin/leads",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0e1b36",
+  "theme_color": "#0e1b36",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
