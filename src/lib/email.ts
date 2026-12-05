@@ -218,8 +218,12 @@ export async function sendWebinarConfirmation({
       ? `<p><strong>Location:</strong> ${safeLocation}</p>`
       : `<p>Your Google Meet link will be shared once confirmed.</p>`;
 
+  const eventsFrom =
+    process.env.EVENTS_EMAIL_FROM?.trim() || "ENTREHUB SERVICES LTD <events@entrehubng.com>";
+
   const mailOptions = {
-    from: integration.senderAddress,
+    from: eventsFrom,
+    replyTo: "events@entrehubng.com",
     to: email,
     subject: `Registration Confirmed (Free): ${webinarTitle || "Entrehub Event"}`,
     html: `
@@ -497,16 +501,19 @@ export async function sendWebinarReminderEmail({
         <p><strong>Date &amp; Time:</strong> ${escapeHtml(formattedSchedule)} (${escapeHtml(eventTimezone)})</p>
         ${venueHtml}
         <p style="font-size: 13px; color: #475569;">We have also attached the calendar file (.ics) in case you still need to save it to your calendar.</p>
-        <p style="margin-bottom: 0;">We look forward to seeing you there,<br><strong>ENTREHUB SERVICES LTD</strong><br>info@entrehubng.com</p>
+        <p style="margin-bottom: 0;">We look forward to seeing you there,<br><strong>ENTREHUB SERVICES LTD</strong><br>events@entrehubng.com</p>
       </div>
     </div>
   `;
 
+  const eventsFrom =
+    process.env.EVENTS_EMAIL_FROM?.trim() || "ENTREHUB SERVICES LTD <events@entrehubng.com>";
+
   try {
     const transporter = createSmtpTransporter();
     await transporter.sendMail({
-      from: integration.senderAddress,
-      replyTo: "info@entrehubng.com",
+      from: eventsFrom,
+      replyTo: "events@entrehubng.com",
       to: email,
       subject,
       html,
