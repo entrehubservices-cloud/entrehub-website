@@ -29,11 +29,18 @@ export async function GET(request: NextRequest) {
     ];
   }
 
-  const [leads, bookings] = await Promise.all([
+  const startOfUtcDay = new Date();
+  startOfUtcDay.setUTCHours(0, 0, 0, 0);
+  const dailyLimit = Math.min(
+    80,
+    Math.max(5, parseInt(process.env.DAILY_OUTREACH_LIMIT || '25', 10) || 25)
+  );
+
+  const [leads, bookings, sentToday] = await Promise.all([
     prisma.lead.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      take: 150,
       include: {
         audits: {
           orderBy: { createdAt: 'desc' },
@@ -49,11 +56,23 @@ export async function GET(request: NextRequest) {
       orderBy: { scheduledAt: 'desc' },
       take: 50,
     }),
+    prisma.websiteAudit.count({
+      where: {
+        emailStatus: 'SENT',
+        emailSentAt: { gte: startOfUtcDay },
+      },
+    }),
   ]);
 
   return NextResponse.json({
     leads,
     bookings,
+    dailyEmailStats: {
+      sentToday,
+      dailyLimit,
+      remainingToday: Math.max(0, dailyLimit - sentToday),
+      resendPlanCap: 100,
+    },
     integrations: {
       places: getPlacesIntegrationStatus(),
       email: getEmailIntegrationStatus(),

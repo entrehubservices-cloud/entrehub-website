@@ -159,6 +159,13 @@ export async function runLiveWebsiteAudit({
     /(testimonial|review|client says|what our clients|google rating|stars|ratingvalue)/i.test(
       htmlLower
     );
+  const socialLinksFound = [
+    /instagram\.com\//i.test(html) ? 'Instagram' : null,
+    /facebook\.com\//i.test(html) ? 'Facebook' : null,
+    /linkedin\.com\//i.test(html) ? 'LinkedIn' : null,
+    /tiktok\.com\//i.test(html) ? 'TikTok' : null,
+  ].filter(Boolean) as string[];
+  const hasSocialLinks = socialLinksFound.length > 0;
 
   // Security headers
   const hsts = homeRes.headers.get('strict-transport-security');
@@ -290,6 +297,13 @@ export async function runLiveWebsiteAudit({
       label: 'Privacy / terms links',
       passed: hasPrivacyOrTerms,
       detail: hasPrivacyOrTerms ? 'Legal policy links present' : 'No privacy or terms link found',
+    },
+    {
+      label: 'Active social media links',
+      passed: hasSocialLinks,
+      detail: hasSocialLinks
+        ? `Linked channels: ${socialLinksFound.join(', ')}`
+        : 'No Instagram, Facebook, LinkedIn or TikTok links detected on homepage',
     },
   ];
   const trustScore = Math.round((trustChecks.filter((c) => c.passed).length / trustChecks.length) * 10);
@@ -567,6 +581,15 @@ export async function runLiveWebsiteAudit({
 
         <p style="font-size: 14px; color: #334155;">You can view the full interactive scorecard online or book a free 20-minute review call with our team to walk through what is worth fixing first.</p>
 
+        <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 14px 18px; margin: 18px 0; font-size: 13px; color: #1e293b;">
+          <p style="margin: 0 0 6px; font-weight: 700; color: #0e1b36;">How ENTREHUB SERVICES LTD can help you grow</p>
+          <ul style="margin: 0; padding-left: 18px; line-height: 1.6;">
+            <li><strong>Website, SEO &amp; AI Readiness:</strong> Fast, modern websites, structured Q&amp;A and 24/7 AI assistants so customers and AI search tools find you first.</li>
+            <li><strong>Social Media Management (from $172/month):</strong> Consistent posts, custom graphics, short-form reels and working-hours engagement across Instagram, Facebook and LinkedIn.</li>
+            <li><strong>Digital Marketing &amp; Paid Ads (setup from $147):</strong> Targeted Meta and Google Ads plus enquiry systems that turn local and international interest into booked calls.</li>
+          </ul>
+        </div>
+
         <div style="margin: 22px 0;">
           <a href="${bookingUrl}" style="background: #0e1b36; color: #ffffff; padding: 12px 22px; text-decoration: none; border-radius: 8px; font-weight: 700; display: inline-block; margin-right: 10px; margin-bottom: 8px;">Book a free 20-minute call</a>
           <a href="${reportUrl}" style="background: #f1f5f9; color: #0e1b36; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block; border: 1px solid #cbd5e1;">View full scorecard</a>
@@ -597,6 +620,11 @@ export async function runLiveWebsiteAudit({
     '',
     'Top fixes that matter most:',
     ...topFixes.map((f, i) => `${i + 1}. ${f}`),
+    '',
+    'How ENTREHUB SERVICES LTD can help:',
+    '- Website, SEO & AI Readiness upgrades',
+    '- Social Media Management (from $172/month: posts, graphics, reels and engagement)',
+    '- Digital Marketing & Paid Ads (Meta/Google Ads setup from $147)',
     '',
     `View full hosted scorecard: ${reportUrl}`,
     `Book a free 20-minute review call: ${bookingUrl}`,

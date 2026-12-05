@@ -43,6 +43,29 @@ export async function POST(
       );
     }
 
+    // Enforce safe daily outreach limit to protect domain reputation and stay under Resend's 100/day free cap
+    const startOfUtcDay = new Date();
+    startOfUtcDay.setUTCHours(0, 0, 0, 0);
+    const dailyLimit = Math.min(
+      80,
+      Math.max(5, parseInt(process.env.DAILY_OUTREACH_LIMIT || '25', 10) || 25)
+    );
+    const sentToday = await prisma.websiteAudit.count({
+      where: {
+        emailStatus: 'SENT',
+        emailSentAt: { gte: startOfUtcDay },
+      },
+    });
+    if (sentToday >= dailyLimit) {
+      return NextResponse.json(
+        {
+          error: `Daily outreach safety limit reached (${sentToday}/${dailyLimit} emails sent today). This protects entrehubng.com's sender reputation.`,
+          limitReached: true,
+        },
+        { status: 429 }
+      );
+    }
+
     const subject = body.subject?.trim() || audit.emailSubject;
 
     const delivery = await sendAuditScorecardEmail({

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
@@ -16,6 +16,7 @@ import {
   Video,
   X,
   AlertTriangle,
+  Flame,
 } from 'lucide-react';
 
 interface AuditRecord {
@@ -64,11 +65,20 @@ interface LeadRecord {
   bookings: BookingRecord[];
 }
 
+interface DailyEmailStats {
+  sentToday: number;
+  dailyLimit: number;
+  remainingToday: number;
+  resendPlanCap: number;
+}
+
 interface IntegrationsStatus {
   places: { configured: boolean; missingEnvVars: string[] };
   email: { configured: boolean; missingEnvVars: string[]; senderAddress: string | null; reason?: string };
   calendar: { configured: boolean; missingEnvVars: string[]; calendarId: string };
 }
+
+type SortMode = 'BEST_PROSPECTS' | 'LOWEST_SCORE' | 'BUSIEST' | 'NEWEST';
 
 function statusPill(status: string): string {
   switch (status) {
@@ -85,14 +95,31 @@ function statusPill(status: string): string {
   }
 }
 
+// Higher priority score = busier business (more Google reviews) + weaker website scorecard
+function computeProspectPriority(lead: LeadRecord): number {
+  const reviews = lead.googleReviewCount ?? 0;
+  const busyBoost = Math.min(50, Math.log10(reviews + 1) * 20); // 0..50
+  const latestScore = lead.audits[0]?.overallScore;
+  const weaknessBoost = typeof latestScore === 'number' ? Math.max(0, (10 - latestScore) * 6) : 15;
+  return busyBoost + weaknessBoost;
+}
+
 export default function AdminLeadsPage() {
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [integrations, setIntegrations] = useState<IntegrationsStatus | null>(null);
+  const [dailyStats, setDailyStats] = useState<DailyEmailStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchText, setSearchText] = useState('');
+  const [sortMode, setSortMode] = useState<SortMode>('BEST_PROSPECTS');
+  const [onlyLowScore, setOnlyLowScore] = useState(false);
+  const [onlyBusyProfiles, setOnlyBusyProfiles] = useState(false);
   const [activeTab, setActiveTab] = useState<'leads' | 'bookings'>('leads');
+
+  // Bulk selection & progress
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkProgress, setBulkProgress] = useState<string | null>(null);
 
   // Search form (Google Places)
   const [trade, setTrade] = useState('');
@@ -139,10 +166,12 @@ export default function AdminLeadsPage() {
       const data = (await res.json()) as {
         leads: LeadRecord[];
         bookings: BookingRecord[];
+        dailyEmailStats?: DailyEmailStats;
         integrations: IntegrationsStatus;
       };
       setLeads(data.leads || []);
       setBookings(data.bookings || []);
+      setDailyStats(data.dailyEmailStats || null);
       setIntegrations(data.integrations || null);
     } catch (err) {
       setBanner({
@@ -158,6 +187,185 @@ export default function AdminLeadsPage() {
     fetchData();
   }, [fetchData]);
 
+  // Filtered & smart-sorted list
+  const visibleLeads = useMemo(() => {
+    const filtered = leads.filter((lead) => {
+      if (onlyLowScore) {
+        const sc = lead.audits[0]?.overallScore;
+        if (typeof sc !== 'number' || sc >= 7) return false;
+      }
+      if (onlyBusyProfiles) {
+        if ((lead.googleReviewCount ?? 0) < 20) return false;
+      }
+      return true;
+    });
+
+    const sorted = [...filtered];
+    if (sortMode === 'BEST_PROSPECTS') {
+      sorted.sort((a, b) => computeProspectPriority(b) - computeProspectPriority(a));
+    } else if (sortMode === 'LOWEST_SCORE') {
+      sorted.sort((a, b) => {
+        const sa = a.audits[0]?.overallScore ?? 99;
+        const sb = b.audits[0]?.overallScore ?? 99;
+        return sa - sb;
+      });
+    } else if (sortMode === 'BUSIEST') {
+      sorted.sort((a, b) => (b.googleReviewCount ?? 0) - (a.googleReviewCount ?? 0));
+    }
+    return sorted;
+  }, [leads, onlyLowScore, onlyBusyProfiles, sortMode]);
+
+  const allVisibleSelected =
+    visibleLeads.length > 0 && visibleLeads.every((l) => selectedIds.has(l.id));
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(visibleLeads.map((l) => l.id)));
+    }
+  };
+
+  const toggleRow = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const selectedLeads = useMemo(
+    () => visibleLeads.filter((l) => selectedIds.has(l.id)),
+    [visibleLeads, selectedIds]
+  );
+
+  const selectedSendableCount = useMemo(() => {
+    return selectedLeads.filter((l) => {
+      const audit = l.audits[0];
+      const recipient = l.email || audit?.extractedEmails?.[0] || '';
+      return (
+        Boolean(audit) &&
+        audit.emailStatus !== 'SENT' &&
+        l.status !== 'UNSUBSCRIBED' &&
+        recipient.includes('@')
+      );
+    }).length;
+  }, [selectedLeads]);
+
+  const handleBulkAudit = async () => {
+    if (selectedLeads.length === 0) return;
+    setBanner(null);
+    let okCount = 0;
+    let failCount = 0;
+
+    for (let i = 0; i < selectedLeads.length; i++) {
+      const lead = selectedLeads[i];
+      setBulkProgress(`Auditing ${i + 1} of ${selectedLeads.length}: ${lead.domain}...`);
+      try {
+        const res = await fetch(`/api/admin/leads/${lead.id}/audit`, {
+          method: 'POST',
+          headers: authHeaders(),
+        });
+        if (res.ok) okCount++;
+        else failCount++;
+      } catch {
+        failCount++;
+      }
+    }
+
+    setBulkProgress(null);
+    setBanner({
+      type: okCount > 0 ? 'success' : 'error',
+      text: `Bulk audit finished: ${okCount} succeeded${failCount > 0 ? `, ${failCount} failed` : ''}. Review the lowest scores and click "Bulk Send Emails" when ready.`,
+    });
+    await fetchData();
+  };
+
+  const handleBulkSendEmails = async () => {
+    const queue = selectedLeads.filter((l) => {
+      const audit = l.audits[0];
+      const recipient = l.email || audit?.extractedEmails?.[0] || '';
+      return (
+        Boolean(audit) &&
+        audit.emailStatus !== 'SENT' &&
+        l.status !== 'UNSUBSCRIBED' &&
+        recipient.includes('@')
+      );
+    });
+
+    if (queue.length === 0) {
+      setBanner({
+        type: 'error',
+        text: 'None of the selected businesses have both a completed audit and an email address ready to send.',
+      });
+      return;
+    }
+
+    const remaining = dailyStats?.remainingToday ?? 25;
+    if (remaining <= 0) {
+      setBanner({
+        type: 'error',
+        text: `Daily outreach safety limit reached (${dailyStats?.sentToday}/${dailyStats?.dailyLimit}). Try again tomorrow to protect entrehubng.com's sender reputation.`,
+      });
+      return;
+    }
+
+    const toSend = queue.slice(0, remaining);
+    if (
+      !confirm(
+        `Send scorecard emails to ${toSend.length} business(es) now?${
+          queue.length > remaining
+            ? ` (${queue.length - remaining} extra will be skipped today to stay within your safe daily limit of ${dailyStats?.dailyLimit}/day.)`
+            : ''
+        }`
+      )
+    ) {
+      return;
+    }
+
+    setBanner(null);
+    let sentCount = 0;
+    let failCount = 0;
+    let stoppedByLimit = false;
+
+    for (let i = 0; i < toSend.length; i++) {
+      const lead = toSend[i];
+      const audit = lead.audits[0];
+      const recipient = lead.email || audit.extractedEmails[0];
+      setBulkProgress(`Sending ${i + 1} of ${toSend.length}: ${recipient}...`);
+      try {
+        const res = await fetch(`/api/admin/audits/${audit.id}/send`, {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ to: recipient, subject: audit.emailSubject }),
+        });
+        if (res.ok) {
+          sentCount++;
+        } else {
+          const data = (await res.json().catch(() => ({}))) as { limitReached?: boolean };
+          if (res.status === 429 || data.limitReached) {
+            stoppedByLimit = true;
+            break;
+          }
+          failCount++;
+        }
+      } catch {
+        failCount++;
+      }
+    }
+
+    setBulkProgress(null);
+    setSelectedIds(new Set());
+    setBanner({
+      type: sentCount > 0 ? 'success' : 'error',
+      text: `Bulk send finished: ${sentCount} email(s) sent${
+        failCount > 0 ? `, ${failCount} failed` : ''
+      }${stoppedByLimit ? ' (paused cleanly at daily safety limit)' : ''}.`,
+    });
+    await fetchData();
+  };
+
   const handlePlacesSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!trade.trim() || !location.trim()) return;
@@ -167,13 +375,13 @@ export default function AdminLeadsPage() {
       const res = await fetch('/api/admin/leads/search', {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ trade: trade.trim(), location: location.trim(), maxResults: 15 }),
+        body: JSON.stringify({ trade: trade.trim(), location: location.trim(), maxResults: 20 }),
       });
       const data = (await res.json()) as { foundWithWebsite?: number; error?: string };
       if (!res.ok) throw new Error(data.error || 'Business search failed.');
       setBanner({
         type: 'success',
-        text: `Found and saved ${data.foundWithWebsite ?? 0} real businesses with websites for "${trade}" in "${location}".`,
+        text: `Found and saved ${data.foundWithWebsite ?? 0} real businesses with websites for "${trade}" in "${location}". Use "Select All" and "Bulk Run Audits" to score them.`,
       });
       fetchData();
     } catch (err) {
@@ -203,7 +411,7 @@ export default function AdminLeadsPage() {
       setBatchUrls('');
       setBanner({
         type: 'success',
-        text: `Imported ${data.createdCount ?? 0} business(es). Click "Run Audit" on any row to generate a scorecard.`,
+        text: `Imported ${data.createdCount ?? 0} business(es). Select rows and click "Bulk Run Audits" to score them.`,
       });
       fetchData();
     } catch (err) {
@@ -255,6 +463,11 @@ export default function AdminLeadsPage() {
         method: 'DELETE',
         headers: authHeaders(),
       });
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(leadId);
+        return next;
+      });
       fetchData();
     } catch {
       setBanner({ type: 'error', text: 'Failed to delete lead.' });
@@ -295,10 +508,18 @@ export default function AdminLeadsPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Lead Generation &amp; Website Audit Engine</h1>
           <p className="mt-1 text-sm text-slate-600">
-            Find real businesses by location and trade, run live website &amp; AI readiness scorecards, preview and send outreach emails, and manage booked calls.
+            Target busy businesses with low website &amp; AI readiness scores, pitch websites, AI readiness, social media &amp; digital marketing, and book discovery calls.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {dailyStats ? (
+            <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-navy">
+              Sent today: {dailyStats.sentToday} / {dailyStats.dailyLimit} safe cap
+              <span className="ml-1.5 font-normal text-slate-600">
+                (Resend free: {dailyStats.resendPlanCap}/day)
+              </span>
+            </div>
+          ) : null}
           <a
             href="/book"
             target="_blank"
@@ -339,13 +560,13 @@ export default function AdminLeadsPage() {
             <p className="mt-1.5 text-xs text-slate-500">
               {integrations.places.configured
                 ? 'Ready to search global businesses by trade and location.'
-                : 'Add GOOGLE_PLACES_API_KEY in Vercel, or use Batch Import below right now.'}
+                : 'Add GOOGLE_PLACES_API_KEY in Vercel, or use Batch Import below.'}
             </p>
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wide text-slate-600">Outreach Email (SMTP)</span>
+              <span className="text-xs font-bold uppercase tracking-wide text-slate-600">Outreach Email (Resend)</span>
               {integrations.email.configured ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
                   <CheckCircle2 className="h-3.5 w-3.5" /> Connected
@@ -359,7 +580,7 @@ export default function AdminLeadsPage() {
             <p className="mt-1.5 text-xs text-slate-500">
               {integrations.email.configured
                 ? `Sending as ${integrations.email.senderAddress}`
-                : integrations.email.reason || 'Configure SMTP_HOST, SMTP_USER, SMTP_PASS, EMAIL_FROM.'}
+                : integrations.email.reason || 'Configure SMTP env vars.'}
             </p>
           </div>
 
@@ -382,6 +603,13 @@ export default function AdminLeadsPage() {
                 : `Missing: ${integrations.calendar.missingEnvVars.join(', ')}`}
             </p>
           </div>
+        </div>
+      ) : null}
+
+      {bulkProgress ? (
+        <div className="flex items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-navy">
+          <div className="h-4 w-4 animate-spin rounded-full border-2 border-navy border-t-transparent" />
+          <span>{bulkProgress}</span>
         </div>
       ) : null}
 
@@ -409,7 +637,7 @@ export default function AdminLeadsPage() {
             <h2 className="text-base font-bold text-slate-900">Find real businesses by trade &amp; location</h2>
           </div>
           <p className="text-xs text-slate-600">
-            Searches Google Places worldwide and saves businesses with websites (deduplicated by domain).
+            Searches Google Places worldwide (up to 20 businesses per search) with Google review counts so you can spot busy profiles immediately.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
@@ -493,7 +721,7 @@ export default function AdminLeadsPage() {
         </form>
       </div>
 
-      {/* Tabs */}
+      {/* Tabs & Smart Targeting Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
         <div className="flex gap-2">
           <button
@@ -503,7 +731,7 @@ export default function AdminLeadsPage() {
               activeTab === 'leads' ? 'bg-navy text-white' : 'bg-white text-slate-700 border border-slate-200'
             }`}
           >
-            Leads &amp; Audits ({leads.length})
+            Leads &amp; Audits ({visibleLeads.length})
           </button>
           <button
             type="button"
@@ -526,6 +754,17 @@ export default function AdminLeadsPage() {
               className="min-h-9 rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900"
             />
             <select
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as SortMode)}
+              aria-label="Sort prospects"
+              className="min-h-9 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900"
+            >
+              <option value="BEST_PROSPECTS">Best Prospects (Busy + Low Score)</option>
+              <option value="LOWEST_SCORE">Lowest Scorecard First</option>
+              <option value="BUSIEST">Busiest Profiles (Most Reviews)</option>
+              <option value="NEWEST">Newest First</option>
+            </select>
+            <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="min-h-9 rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900"
@@ -537,23 +776,93 @@ export default function AdminLeadsPage() {
               <option value="BOOKED">Booked</option>
               <option value="UNSUBSCRIBED">Unsubscribed</option>
             </select>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={onlyLowScore}
+                onChange={(e) => setOnlyLowScore(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              Low score (&lt; 7)
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={onlyBusyProfiles}
+                onChange={(e) => setOnlyBusyProfiles(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              Busy (20+ reviews)
+            </label>
           </div>
         ) : null}
       </div>
+
+      {/* Bulk Action Bar */}
+      {activeTab === 'leads' && visibleLeads.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-100/80 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
+              <input
+                type="checkbox"
+                checked={allVisibleSelected}
+                onChange={toggleSelectAll}
+                className="h-4 w-4 rounded border-slate-400"
+              />
+              Select all ({visibleLeads.length})
+            </label>
+            {selectedLeads.length > 0 ? (
+              <span className="text-xs font-semibold text-navy">
+                {selectedLeads.length} selected
+              </span>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={selectedLeads.length === 0 || Boolean(bulkProgress)}
+              onClick={handleBulkAudit}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-900 hover:bg-slate-50 disabled:opacity-45"
+            >
+              <Play className="h-3.5 w-3.5 text-navy" />
+              Bulk Run Audits ({selectedLeads.length})
+            </button>
+            <button
+              type="button"
+              disabled={selectedSendableCount === 0 || Boolean(bulkProgress)}
+              onClick={handleBulkSendEmails}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-navy px-3.5 text-xs font-semibold text-white hover:bg-navy-hover disabled:opacity-45"
+            >
+              <Send className="h-3.5 w-3.5" />
+              Bulk Send Emails ({selectedSendableCount} ready)
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Leads Table */}
       {activeTab === 'leads' ? (
         <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
           {loading ? (
             <div className="p-8 text-center text-sm text-slate-500">Loading leads…</div>
-          ) : leads.length === 0 ? (
+          ) : visibleLeads.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">
-              No businesses saved yet. Use Search or Quick Import above to add your first prospects.
+              No businesses match the current filters. Search above or clear a filter.
             </div>
           ) : (
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-600">
                 <tr>
+                  <th className="w-10 px-4 py-3">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAll}
+                      aria-label="Select all visible businesses"
+                      className="h-4 w-4 rounded border-slate-400"
+                    />
+                  </th>
                   <th className="px-4 py-3">Business &amp; Website</th>
                   <th className="px-4 py-3">Trade / Location</th>
                   <th className="px-4 py-3">Contact Email</th>
@@ -563,12 +872,36 @@ export default function AdminLeadsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {leads.map((lead) => {
+                {visibleLeads.map((lead) => {
                   const latestAudit = lead.audits[0];
+                  const isHotProspect =
+                    (lead.googleReviewCount ?? 0) >= 20 &&
+                    typeof latestAudit?.overallScore === 'number' &&
+                    latestAudit.overallScore < 7;
+
                   return (
-                    <tr key={lead.id} className="hover:bg-slate-50/70">
+                    <tr
+                      key={lead.id}
+                      className={`hover:bg-slate-50/70 ${selectedIds.has(lead.id) ? 'bg-blue-50/40' : ''}`}
+                    >
                       <td className="px-4 py-3 align-top">
-                        <p className="font-semibold text-slate-900">{lead.businessName}</p>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(lead.id)}
+                          onChange={() => toggleRow(lead.id)}
+                          aria-label={`Select ${lead.businessName}`}
+                          className="mt-1 h-4 w-4 rounded border-slate-400"
+                        />
+                      </td>
+                      <td className="px-4 py-3 align-top">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-semibold text-slate-900">{lead.businessName}</p>
+                          {isHotProspect ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-orange-800 border border-orange-200">
+                              <Flame className="h-3 w-3" /> Hot Target
+                            </span>
+                          ) : null}
+                        </div>
                         <a
                           href={lead.websiteUrl}
                           target="_blank"
@@ -579,8 +912,8 @@ export default function AdminLeadsPage() {
                           <ExternalLink className="h-3 w-3" />
                         </a>
                         {lead.googleRating ? (
-                          <p className="mt-0.5 text-[11px] text-slate-500">
-                            Google: {lead.googleRating}/5 ({lead.googleReviewCount ?? 0} reviews)
+                          <p className="mt-0.5 text-[11px] text-slate-600">
+                            Google: <strong>{lead.googleRating}/5</strong> ({lead.googleReviewCount ?? 0} reviews)
                           </p>
                         ) : null}
                       </td>
@@ -603,7 +936,15 @@ export default function AdminLeadsPage() {
                       <td className="px-4 py-3 align-top">
                         {latestAudit ? (
                           <div className="space-y-1">
-                            <p className="text-sm font-bold text-slate-900">
+                            <p
+                              className={`text-sm font-bold ${
+                                latestAudit.overallScore < 6
+                                  ? 'text-red-700'
+                                  : latestAudit.overallScore < 7.5
+                                    ? 'text-amber-700'
+                                    : 'text-emerald-700'
+                              }`}
+                            >
                               {latestAudit.overallScore} / 10
                             </p>
                             <a
@@ -634,7 +975,7 @@ export default function AdminLeadsPage() {
                         <div className="flex flex-wrap justify-end gap-1.5">
                           <button
                             type="button"
-                            disabled={auditingId === lead.id}
+                            disabled={auditingId === lead.id || Boolean(bulkProgress)}
                             onClick={() => handleRunAudit(lead)}
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                           >

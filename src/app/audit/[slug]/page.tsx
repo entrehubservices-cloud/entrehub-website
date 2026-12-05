@@ -200,7 +200,36 @@ export default async function HostedAuditPage({
             </div>
           </section>
 
-          <section className="mt-10 rounded-3xl border border-slate-200 bg-white p-7 text-center shadow-sm sm:p-10">
+          <section className="mt-10 rounded-3xl border border-blue-200 bg-blue-50/60 p-6 sm:p-8">
+            <h2 className="text-xl font-bold text-slate-900">
+              How ENTREHUB SERVICES LTD can help you grow
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Alongside fixing the website and AI readiness gaps above, our team supports ongoing visibility and customer acquisition.
+            </p>
+            <div className="mt-5 grid gap-4 md:grid-cols-3">
+              <div className="rounded-2xl border border-blue-100 bg-white p-4">
+                <h3 className="text-sm font-bold text-navy">Website &amp; AI Readiness</h3>
+                <p className="mt-1.5 text-xs leading-5 text-slate-600">
+                  Fast mobile pages, security headers, structured FAQs, llms.txt and 24/7 assistants so customers and AI search tools find you first.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-blue-100 bg-white p-4">
+                <h3 className="text-sm font-bold text-navy">Social Media Management</h3>
+                <p className="mt-1.5 text-xs leading-5 text-slate-600">
+                  From $172/month: consistent branded posts, graphics, short-form reels and working-hours engagement across Instagram, Facebook and LinkedIn.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-blue-100 bg-white p-4">
+                <h3 className="text-sm font-bold text-navy">Digital Marketing &amp; Ads</h3>
+                <p className="mt-1.5 text-xs leading-5 text-slate-600">
+                  Meta and Google Ads setup (from $147), technical SEO and structured enquiry systems built to bring steady local or global leads.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section className="mt-8 rounded-3xl border border-slate-200 bg-white p-7 text-center shadow-sm sm:p-10">
             <h2 className="text-2xl font-bold text-slate-900">
               Want us to walk through this scorecard together?
             </h2>
