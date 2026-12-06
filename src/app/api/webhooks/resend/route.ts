@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { triggerHotLeadMoveIfEligible } from "@/lib/prospect-actions";
 
 interface ResendWebhookPayload {
   type?: string;
@@ -28,6 +29,7 @@ export async function POST(request: NextRequest) {
       select: {
         id: true,
         leadId: true,
+        emailOpenCount: true,
         emailDeliveredAt: true,
         emailOpenedAt: true,
         emailClickedAt: true,
@@ -73,6 +75,9 @@ export async function POST(request: NextRequest) {
           data: { auditId: audit.id, eventType: "OPENED", meta: "resend_webhook" },
         }),
       ]);
+      if (audit.emailOpenCount + 1 >= 2) {
+        await triggerHotLeadMoveIfEligible(audit.id, "Opened email 2+ times");
+      }
     } else if (eventType === "email.clicked") {
       await Promise.all([
         prisma.websiteAudit.update({
@@ -93,6 +98,7 @@ export async function POST(request: NextRequest) {
           },
         }),
       ]);
+      await triggerHotLeadMoveIfEligible(audit.id, "Clicked link in email");
     } else if (eventType === "email.bounced") {
       const reason = payload.data?.bounce?.message || payload.data?.bounce?.type || "Bounced";
       await Promise.all([
@@ -106,7 +112,7 @@ export async function POST(request: NextRequest) {
         }),
         prisma.lead.update({
           where: { id: audit.leadId },
-          data: { status: "BOUNCED" },
+          data: { status: "BOUNCED", followUpPaused: true },
         }),
         prisma.leadEmailEvent.create({
           data: { auditId: audit.id, eventType: "BOUNCED", meta: reason.slice(0, 300) },
@@ -120,7 +126,7 @@ export async function POST(request: NextRequest) {
         }),
         prisma.lead.update({
           where: { id: audit.leadId },
-          data: { status: "UNSUBSCRIBED", unsubscribedAt: now },
+          data: { status: "UNSUBSCRIBED", unsubscribedAt: now, followUpPaused: true },
         }),
         prisma.leadEmailEvent.create({
           data: { auditId: audit.id, eventType: "COMPLAINED", meta: "resend_webhook" },

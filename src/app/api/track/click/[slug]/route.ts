@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { siteUrl } from "@/lib/seo";
+import { triggerHotLeadMoveIfEligible } from "@/lib/prospect-actions";
 
 export async function GET(
   request: NextRequest,
@@ -50,6 +51,14 @@ export async function GET(
             },
           }),
         ]);
+
+        const triggerReason =
+          target === "book"
+            ? "Clicked Book a Call link"
+            : target === "pricing"
+              ? "Clicked Pricing link"
+              : "Clicked View Scorecard link";
+        await triggerHotLeadMoveIfEligible(audit.id, triggerReason);
       }
     } catch {
       // Never block redirect

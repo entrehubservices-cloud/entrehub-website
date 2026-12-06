@@ -187,7 +187,7 @@ export async function POST(request: NextRequest) {
     if (leadId) {
       await prisma.lead.update({
         where: { id: leadId },
-        data: { status: 'BOOKED' },
+        data: { status: 'BOOKED', followUpPaused: true },
       });
     }
 

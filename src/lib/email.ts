@@ -568,3 +568,249 @@ export async function sendWebinarReminderEmail({
     return { status: "FAILED", error: message };
   }
 }
+
+export async function sendHotLeadAlertEmail({
+  businessName,
+  domain,
+  prospectEmail,
+  phone,
+  overallScore,
+  triggerReason,
+  reportUrl,
+  adminUrl,
+}: {
+  businessName: string;
+  domain: string;
+  prospectEmail?: string | null;
+  phone?: string | null;
+  overallScore: number;
+  triggerReason: string;
+  reportUrl: string;
+  adminUrl: string;
+}): Promise<EmailDeliveryResult> {
+  const subject = `Hot Lead Alert: ${businessName} (${triggerReason})`;
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 580px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
+      <div style="background: #0e1b36; color: #ffffff; padding: 18px 22px; border-radius: 12px 12px 0 0;">
+        <p style="margin: 0 0 4px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #fcd34d; font-weight: 700;">ENTREHUB LEAD ALERT</p>
+        <h1 style="margin: 0; font-size: 19px;">${escapeHtml(businessName)} just engaged</h1>
+      </div>
+      <div style="border: 1px solid #e2e8f0; border-top: none; padding: 20px 22px; border-radius: 0 0 12px 12px; background: #ffffff;">
+        <p style="margin-top: 0;"><strong>Trigger:</strong> ${escapeHtml(triggerReason)}</p>
+        <p><strong>Website:</strong> ${escapeHtml(domain)} (Scorecard: ${overallScore}/10)</p>
+        ${prospectEmail ? `<p><strong>Email:</strong> ${escapeHtml(prospectEmail)}</p>` : ""}
+        ${phone ? `<p><strong>Phone:</strong> ${escapeHtml(phone)}</p>` : ""}
+        <div style="margin: 18px 0;">
+          <a href="${escapeHtml(adminUrl)}" style="background: #0e1b36; color: #ffffff; padding: 10px 18px; text-decoration: none; border-radius: 8px; font-weight: 700; display: inline-block; margin-right: 8px;">Open Lead Engine</a>
+          <a href="${escapeHtml(reportUrl)}" style="background: #f1f5f9; color: #0e1b36; padding: 10px 16px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block; border: 1px solid #cbd5e1;">View Scorecard</a>
+        </div>
+        <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">Tip: Calling or replying within 15 minutes while Entrehub is top of mind gets the highest booking rate.</p>
+      </div>
+    </div>
+  `;
+  const text = [
+    `Hot Lead Alert: ${businessName}`,
+    `Trigger: ${triggerReason}`,
+    `Website: ${domain} (${overallScore}/10)`,
+    prospectEmail ? `Email: ${prospectEmail}` : null,
+    phone ? `Phone: ${phone}` : null,
+    `Lead Engine: ${adminUrl}`,
+    `Scorecard: ${reportUrl}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return sendAuditScorecardEmail({
+    to: "info@entrehubng.com",
+    subject,
+    html,
+    text,
+  });
+}
+
+export async function sendEngagedFollowUpEmail({
+  to,
+  businessName,
+  domain,
+  overallScore,
+  bookingUrl,
+  reportUrl,
+  unsubscribeUrl,
+}: {
+  to: string;
+  businessName: string;
+  domain: string;
+  overallScore: number;
+  bookingUrl: string;
+  reportUrl: string;
+  unsubscribeUrl: string;
+}): Promise<EmailDeliveryResult> {
+  const subject = `Quick follow-up on ${domain}'s scorecard`;
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
+      <p style="margin-top: 0;">Hello ${escapeHtml(businessName)} team,</p>
+      <p>I noticed you took a look at the website and AI readiness scorecard we prepared for <strong>${escapeHtml(domain)}</strong> (${overallScore}/10).</p>
+      <p>If it would be helpful, I am happy to walk through the top two fixes on a short 20-minute call and show you what you can handle in-house versus what our team can build for you. No pressure at all if now is not the right time.</p>
+      <div style="margin: 20px 0;">
+        <a href="${escapeHtml(bookingUrl)}" style="background: #0e1b36; color: #ffffff; padding: 11px 20px; text-decoration: none; border-radius: 8px; font-weight: 700; display: inline-block; margin-right: 8px;">Pick a 20-minute time</a>
+        <a href="${escapeHtml(reportUrl)}" style="background: #f1f5f9; color: #0e1b36; padding: 11px 18px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block; border: 1px solid #cbd5e1;">Re-open scorecard</a>
+      </div>
+      <p>Warm regards,<br><strong>Gabriel Adinga &amp; Team</strong><br>ENTREHUB SERVICES LTD<br>info@entrehubng.com</p>
+      <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0 10px;" />
+      <p style="font-size: 11px; color: #64748b; margin: 0;">Prefer not to receive further follow-ups? <a href="${escapeHtml(unsubscribeUrl)}" style="color: #64748b;">Unsubscribe here</a>.</p>
+    </div>
+  `;
+  const text = [
+    `Hello ${businessName} team,`,
+    ``,
+    `I noticed you took a look at the website and AI readiness scorecard we prepared for ${domain} (${overallScore}/10).`,
+    `If it would be helpful, I am happy to walk through the top two fixes on a short 20-minute call. No pressure at all if now is not the right time.`,
+    ``,
+    `Book a time: ${bookingUrl}`,
+    `View scorecard: ${reportUrl}`,
+    ``,
+    `Warm regards,`,
+    `Gabriel Adinga & Team, ENTREHUB SERVICES LTD`,
+    `Unsubscribe: ${unsubscribeUrl}`,
+  ].join("\n");
+
+  return sendAuditScorecardEmail({ to, subject, html, text });
+}
+
+export async function sendUnopenedBumpEmail({
+  to,
+  businessName,
+  domain,
+  overallScore,
+  bookingUrl,
+  reportUrl,
+  unsubscribeUrl,
+}: {
+  to: string;
+  businessName: string;
+  domain: string;
+  overallScore: number;
+  bookingUrl: string;
+  reportUrl: string;
+  unsubscribeUrl: string;
+}): Promise<EmailDeliveryResult> {
+  const subject = `Quick note on ${domain}'s website & AI score (${overallScore}/10)`;
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
+      <p style="margin-top: 0;">Hello ${escapeHtml(businessName)} team,</p>
+      <p>Just bumping this once in case my earlier email was buried. We put together a short website and AI readiness scorecard for <strong>${escapeHtml(domain)}</strong> (scored <strong>${overallScore}/10</strong>) with three plain-English fixes you can review in two minutes.</p>
+      <div style="margin: 20px 0;">
+        <a href="${escapeHtml(reportUrl)}" style="background: #0e1b36; color: #ffffff; padding: 11px 20px; text-decoration: none; border-radius: 8px; font-weight: 700; display: inline-block; margin-right: 8px;">View your scorecard</a>
+        <a href="${escapeHtml(bookingUrl)}" style="background: #f1f5f9; color: #0e1b36; padding: 11px 18px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block; border: 1px solid #cbd5e1;">Book a 20-min call</a>
+      </div>
+      <p>This is my only follow-up unless you would like to chat.</p>
+      <p>Warm regards,<br><strong>Gabriel Adinga &amp; Team</strong><br>ENTREHUB SERVICES LTD<br>info@entrehubng.com</p>
+      <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0 10px;" />
+      <p style="font-size: 11px; color: #64748b; margin: 0;">Prefer not to hear from us? <a href="${escapeHtml(unsubscribeUrl)}" style="color: #64748b;">Unsubscribe here</a>.</p>
+    </div>
+  `;
+  const text = [
+    `Hello ${businessName} team,`,
+    ``,
+    `Just bumping this once in case my earlier email was buried. We prepared a short website and AI readiness scorecard for ${domain} (${overallScore}/10) with three plain-English fixes.`,
+    ``,
+    `View scorecard: ${reportUrl}`,
+    `Book a 20-minute call: ${bookingUrl}`,
+    ``,
+    `This is my only follow-up unless you would like to chat.`,
+    `Warm regards,`,
+    `Gabriel Adinga & Team, ENTREHUB SERVICES LTD`,
+    `Unsubscribe: ${unsubscribeUrl}`,
+  ].join("\n");
+
+  return sendAuditScorecardEmail({ to, subject, html, text });
+}
+
+export async function sendDiscoveryBookingReminderEmail({
+  bookingId,
+  name,
+  email,
+  company,
+  auditUrl,
+  scheduledAt,
+  endsAt,
+  timezone,
+  meetingLink,
+}: {
+  bookingId: string;
+  name: string;
+  email: string;
+  company?: string | null;
+  auditUrl?: string | null;
+  scheduledAt: Date;
+  endsAt: Date;
+  timezone: string;
+  meetingLink?: string | null;
+}): Promise<EmailDeliveryResult> {
+  const integration = getEmailIntegrationStatus();
+  if (!integration.configured || !integration.senderAddress) {
+    return { status: "SKIPPED_UNCONFIGURED", error: integration.reason };
+  }
+
+  const formattedTime = formatDateInTimeZone(scheduledAt, timezone);
+  const safeMeet = meetingLink ? escapeHtml(meetingLink) : null;
+  const icsContent = buildIcsInvite({
+    uid: `entrehub-booking-reminder-${bookingId}`,
+    title: `ENTREHUB Review Call${company ? ` (${company})` : ""}`,
+    description: meetingLink ? `Join Google Meet: ${meetingLink}` : "ENTREHUB review call",
+    location: meetingLink || "Google Meet",
+    startTime: scheduledAt,
+    endTime: endsAt,
+  });
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6;">
+      <div style="background: #0e1b36; color: #ffffff; padding: 18px 22px; border-radius: 12px 12px 0 0;">
+        <p style="margin: 0 0 4px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #fcd34d; font-weight: 700;">ENTREHUB SERVICES LTD</p>
+        <h1 style="margin: 0; font-size: 19px;">Reminder: Your call is tomorrow</h1>
+      </div>
+      <div style="border: 1px solid #e2e8f0; border-top: none; padding: 20px 22px; border-radius: 0 0 12px 12px; background: #ffffff;">
+        <p style="margin-top: 0;">Hi ${escapeHtml(name)},</p>
+        <p>This is a quick reminder about your 30-minute website and strategy review call with ENTREHUB SERVICES LTD.</p>
+        <p><strong>When:</strong> ${escapeHtml(formattedTime)} (${escapeHtml(timezone)})</p>
+        ${
+          safeMeet
+            ? `<p><strong>Google Meet link:</strong> <a href="${safeMeet}" style="color: #1d4ed8;">${safeMeet}</a></p>
+               <div style="margin: 16px 0;">
+                 <a href="${safeMeet}" style="background: #0e1b36; color: #ffffff; padding: 11px 20px; text-decoration: none; border-radius: 8px; font-weight: 700; display: inline-block;">Join Google Meet</a>
+               </div>`
+            : ""
+        }
+        ${
+          auditUrl
+            ? `<p><strong>Your Website Scorecard:</strong> <a href="${escapeHtml(auditUrl)}" style="color: #1d4ed8;">${escapeHtml(auditUrl)}</a></p>`
+            : ""
+        }
+        <p style="margin-bottom: 0;">See you soon,<br><strong>ENTREHUB SERVICES LTD</strong><br>info@entrehubng.com</p>
+      </div>
+    </div>
+  `;
+
+  try {
+    const transporter = createSmtpTransporter();
+    await transporter.sendMail({
+      from: integration.senderAddress,
+      replyTo: "info@entrehubng.com",
+      to: email,
+      cc: "info@entrehubng.com",
+      subject: `Reminder: Tomorrow's ENTREHUB Review Call (${formattedTime})`,
+      html,
+      attachments: [
+        {
+          filename: "entrehub-review-call.ics",
+          content: icsContent,
+          contentType: "text/calendar; method=PUBLISH; charset=UTF-8",
+        },
+      ],
+    });
+    return { status: "SENT" };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Booking reminder send failed";
+    return { status: "FAILED", error: message };
+  }
+}

@@ -20,6 +20,7 @@ export async function PATCH(
       location?: string | null;
       notes?: string | null;
       status?: string;
+      followUpPaused?: boolean;
     };
 
     const lead = await prisma.lead.update({
@@ -33,6 +34,9 @@ export async function PATCH(
         ...(body.location !== undefined ? { location: body.location?.trim() || null } : {}),
         ...(body.notes !== undefined ? { notes: body.notes?.trim() || null } : {}),
         ...(body.status ? { status: body.status } : {}),
+        ...(typeof body.followUpPaused === 'boolean'
+          ? { followUpPaused: body.followUpPaused }
+          : {}),
       },
     });
 

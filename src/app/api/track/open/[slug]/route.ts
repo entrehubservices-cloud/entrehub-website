@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { triggerHotLeadMoveIfEligible } from "@/lib/prospect-actions";
 
 // 1x1 transparent GIF
 const TRANSPARENT_GIF = Buffer.from(
@@ -19,6 +20,7 @@ export async function GET(
         where: { publicSlug: slug },
         select: {
           id: true,
+          emailOpenCount: true,
           emailOpenedAt: true,
           emailDeliveryState: true,
           emailSentAt: true,
@@ -50,6 +52,10 @@ export async function GET(
             },
           }),
         ]);
+
+        if (audit.emailOpenCount + 1 >= 2) {
+          await triggerHotLeadMoveIfEligible(audit.id, "Opened email 2+ times");
+        }
       }
     } catch {
       // Never fail pixel delivery

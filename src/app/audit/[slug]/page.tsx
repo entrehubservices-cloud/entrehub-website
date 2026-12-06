@@ -13,6 +13,7 @@ import { prisma } from '@/lib/prisma';
 import Navigation from '@/components/navigation';
 import Footer from '@/components/footer';
 import type { AuditCategoryScore } from '@/lib/website-auditor';
+import { triggerHotLeadMoveIfEligible } from '@/lib/prospect-actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,7 +51,7 @@ export default async function HostedAuditPage({
     notFound();
   }
 
-  // Record view non-blockingly
+  // Record view and trigger hot-lead action non-blockingly
   prisma.websiteAudit
     .update({
       where: { id: audit.id },
@@ -58,6 +59,20 @@ export default async function HostedAuditPage({
         viewCount: { increment: 1 },
         viewedAt: new Date(),
       },
+    })
+    .then(async () => {
+      if (audit.emailSentAt) {
+        await prisma.leadEmailEvent
+          .create({
+            data: {
+              auditId: audit.id,
+              eventType: 'REPORT_VIEWED',
+              meta: 'hosted_scorecard',
+            },
+          })
+          .catch(() => {});
+        await triggerHotLeadMoveIfEligible(audit.id, 'Viewed hosted scorecard');
+      }
     })
     .catch(() => {});
 

@@ -46,6 +46,12 @@ export async function GET(request: NextRequest) {
           audits: {
             orderBy: { createdAt: 'desc' },
             take: 1,
+            include: {
+              events: {
+                orderBy: { createdAt: 'desc' },
+                take: 15,
+              },
+            },
           },
           bookings: {
             orderBy: { scheduledAt: 'desc' },
