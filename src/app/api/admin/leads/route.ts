@@ -36,37 +36,74 @@ export async function GET(request: NextRequest) {
     Math.max(5, parseInt(process.env.DAILY_OUTREACH_LIMIT || '25', 10) || 25)
   );
 
-  const [leads, bookings, sentToday] = await Promise.all([
-    prisma.lead.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      take: 150,
-      include: {
-        audits: {
-          orderBy: { createdAt: 'desc' },
-          take: 1,
+  const [leads, bookings, sentToday, totalLeads, auditedLeads, sentAudits, deliveredAudits, openedAudits, clickedAudits, viewedAudits, bouncedAudits, bookedLeads, unsubscribedLeads] =
+    await Promise.all([
+      prisma.lead.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: 150,
+        include: {
+          audits: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+          },
+          bookings: {
+            orderBy: { scheduledAt: 'desc' },
+            take: 3,
+          },
         },
-        bookings: {
-          orderBy: { scheduledAt: 'desc' },
-          take: 3,
+      }),
+      prisma.discoveryBooking.findMany({
+        orderBy: { scheduledAt: 'desc' },
+        take: 50,
+      }),
+      prisma.websiteAudit.count({
+        where: {
+          emailStatus: 'SENT',
+          emailSentAt: { gte: startOfUtcDay },
         },
-      },
-    }),
-    prisma.discoveryBooking.findMany({
-      orderBy: { scheduledAt: 'desc' },
-      take: 50,
-    }),
-    prisma.websiteAudit.count({
-      where: {
-        emailStatus: 'SENT',
-        emailSentAt: { gte: startOfUtcDay },
-      },
-    }),
-  ]);
+      }),
+      prisma.lead.count(),
+      prisma.lead.count({ where: { audits: { some: {} } } }),
+      prisma.websiteAudit.count({ where: { emailStatus: 'SENT' } }),
+      prisma.websiteAudit.count({
+        where: {
+          OR: [
+            { emailDeliveredAt: { not: null } },
+            { emailOpenedAt: { not: null } },
+            { emailClickedAt: { not: null } },
+          ],
+        },
+      }),
+      prisma.websiteAudit.count({ where: { emailOpenedAt: { not: null } } }),
+      prisma.websiteAudit.count({ where: { emailClickedAt: { not: null } } }),
+      prisma.websiteAudit.count({ where: { viewCount: { gt: 0 } } }),
+      prisma.websiteAudit.count({ where: { emailBouncedAt: { not: null } } }),
+      prisma.lead.count({ where: { status: 'BOOKED' } }),
+      prisma.lead.count({ where: { status: 'UNSUBSCRIBED' } }),
+    ]);
+
+  const pct = (num: number, den: number) =>
+    den > 0 ? Math.round((num / den) * 1000) / 10 : 0;
 
   return NextResponse.json({
     leads,
     bookings,
+    funnelStats: {
+      totalLeads,
+      auditedLeads,
+      sent: sentAudits,
+      delivered: deliveredAudits,
+      opened: openedAudits,
+      clicked: clickedAudits,
+      viewed: viewedAudits,
+      booked: bookedLeads,
+      bounced: bouncedAudits,
+      unsubscribed: unsubscribedLeads,
+      openRate: pct(openedAudits, sentAudits),
+      clickRate: pct(clickedAudits, sentAudits),
+      bookingRate: pct(bookedLeads, sentAudits),
+    },
     dailyEmailStats: {
       sentToday,
       dailyLimit,

@@ -530,6 +530,10 @@ export async function runLiveWebsiteAudit({
   const publicSlug = makePublicSlug(domain);
   const reportUrl = `${siteUrl}/audit/${publicSlug}`;
   const bookingUrl = `${siteUrl}/book?audit=${publicSlug}`;
+  const trackedBookingUrl = `${siteUrl}/api/track/click/${encodeURIComponent(publicSlug)}?target=book`;
+  const trackedReportUrl = `${siteUrl}/api/track/click/${encodeURIComponent(publicSlug)}?target=report`;
+  const trackedPricingUrl = `${siteUrl}/api/track/click/${encodeURIComponent(publicSlug)}?target=pricing`;
+  const openPixelUrl = `${siteUrl}/api/track/open/${encodeURIComponent(publicSlug)}`;
   const unsubscribeUrl = `${siteUrl}/api/leads/unsubscribe?id=${encodeURIComponent(leadId)}`;
 
   const strongest = [...categories].sort((a, b) => b.score - a.score).slice(0, 2);
@@ -591,11 +595,11 @@ export async function runLiveWebsiteAudit({
         </div>
 
         <div style="margin: 22px 0;">
-          <a href="${bookingUrl}" style="background: #0e1b36; color: #ffffff; padding: 12px 22px; text-decoration: none; border-radius: 8px; font-weight: 700; display: inline-block; margin-right: 10px; margin-bottom: 8px;">Book a free 20-minute call</a>
-          <a href="${reportUrl}" style="background: #f1f5f9; color: #0e1b36; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block; border: 1px solid #cbd5e1;">View full scorecard</a>
+          <a href="${trackedBookingUrl}" style="background: #0e1b36; color: #ffffff; padding: 12px 22px; text-decoration: none; border-radius: 8px; font-weight: 700; display: inline-block; margin-right: 10px; margin-bottom: 8px;">Book a free 20-minute call</a>
+          <a href="${trackedReportUrl}" style="background: #f1f5f9; color: #0e1b36; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block; border: 1px solid #cbd5e1;">View full scorecard</a>
         </div>
 
-        <p style="font-size: 13px; color: #475569;">Our starting prices are published at <a href="${siteUrl}/pricing" style="color: #1d4ed8;">${siteUrl}/pricing</a>. Reply directly to this email if you have any question.</p>
+        <p style="font-size: 13px; color: #475569;">Our starting prices are published at <a href="${trackedPricingUrl}" style="color: #1d4ed8;">${siteUrl}/pricing</a>. Reply directly to this email if you have any question.</p>
 
         <p style="margin-bottom: 0; font-size: 14px;">Warm regards,<br><strong>Gabriel Adinga &amp; Team</strong><br>${siteName}<br>${companyEmail} · ${companyPhoneDisplay}</p>
 
@@ -603,6 +607,7 @@ export async function runLiveWebsiteAudit({
         <p style="font-size: 11px; color: #64748b; margin: 0;">
           You received this one-time website audit from ${siteName} (${siteUrl}). Prefer not to hear from us? <a href="${unsubscribeUrl}" style="color: #64748b;">Unsubscribe here</a>.
         </p>
+        <img src="${openPixelUrl}" alt="" width="1" height="1" style="display:block;width:1px;height:1px;border:0;opacity:0;" />
       </div>
     </div>
   `;

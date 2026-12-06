@@ -97,8 +97,18 @@ export async function POST(
       data: {
         emailSubject: subject,
         emailStatus: 'SENT',
+        emailDeliveryState: 'SENT',
         emailSentAt: new Date(),
         emailError: null,
+        ...(delivery.messageId ? { resendEmailId: delivery.messageId } : {}),
+      },
+    });
+
+    await prisma.leadEmailEvent.create({
+      data: {
+        auditId: audit.id,
+        eventType: 'SENT',
+        meta: recipient,
       },
     });
 

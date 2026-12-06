@@ -132,6 +132,7 @@ export function formatDateInTimeZone(date: Date, timeZone: string): string {
 
 export type EmailDeliveryResult = {
   status: "SENT" | "SKIPPED_UNCONFIGURED" | "FAILED";
+  messageId?: string;
   error?: string;
 };
 
@@ -306,9 +307,45 @@ export async function sendAuditScorecardEmail({
     return { status: "SKIPPED_UNCONFIGURED", error: integration.reason };
   }
 
+  // Prefer Resend REST API when using Resend so we capture the exact Resend email ID for webhook tracking
+  const isResend =
+    process.env.SMTP_HOST?.trim().toLowerCase() === "smtp.resend.com" &&
+    Boolean(process.env.SMTP_PASS?.trim().startsWith("re_"));
+
+  if (isResend) {
+    try {
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${process.env.SMTP_PASS!.trim()}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: integration.senderAddress,
+          to: [to],
+          reply_to: "info@entrehubng.com",
+          subject,
+          html,
+          text,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
+      if (!res.ok) {
+        return {
+          status: "FAILED",
+          error: data.message || `Resend API error (${res.status})`,
+        };
+      }
+      return { status: "SENT", messageId: data.id };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Resend API send failed";
+      return { status: "FAILED", error: message };
+    }
+  }
+
   try {
     const transporter = createSmtpTransporter();
-    await transporter.sendMail({
+    const info = await transporter.sendMail({
       from: integration.senderAddress,
       replyTo: "info@entrehubng.com",
       to,
@@ -316,7 +353,7 @@ export async function sendAuditScorecardEmail({
       html,
       text,
     });
-    return { status: "SENT" };
+    return { status: "SENT", messageId: info.messageId };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Email send failed";
     return { status: "FAILED", error: message };

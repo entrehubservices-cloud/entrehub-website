@@ -296,29 +296,55 @@ model Lead {
 }
 
 model WebsiteAudit {
-  id              String    @id @default(cuid())
-  publicSlug      String    @unique
-  leadId          String
-  lead            Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  auditedUrl      String
-  overallScore    Float
-  scoresJson      Json
-  topFixesJson    Json
-  extractedEmails String[]
-  emailSubject    String
-  emailHtml       String    @db.Text
-  emailText       String    @db.Text
-  emailStatus     String    @default("DRAFT")
-  emailSentAt     DateTime?
-  emailError      String?
-  viewedAt        DateTime?
-  viewCount       Int       @default(0)
+  id                 String           @id @default(cuid())
+  publicSlug         String           @unique
+  leadId             String
+  lead               Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  auditedUrl         String
+  overallScore       Float
+  scoresJson         Json
+  topFixesJson       Json
+  extractedEmails    String[]
+  emailSubject       String
+  emailHtml          String           @db.Text
+  emailText          String           @db.Text
+  emailStatus        String           @default("DRAFT")
+  emailSentAt        DateTime?
+  emailError         String?
+  resendEmailId      String?          @unique
+  emailDeliveryState String           @default("DRAFT")
+  emailDeliveredAt   DateTime?
+  emailOpenedAt      DateTime?
+  emailOpenCount     Int              @default(0)
+  emailClickedAt     DateTime?
+  emailClickCount    Int              @default(0)
+  emailBouncedAt     DateTime?
+  emailBounceReason  String?
+  viewedAt           DateTime?
+  viewCount          Int              @default(0)
 
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  events             LeadEmailEvent[]
+
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
 
   @@index([leadId])
   @@index([emailStatus])
+  @@index([emailDeliveryState])
+  @@index([createdAt])
+}
+
+model LeadEmailEvent {
+  id        String       @id @default(cuid())
+  auditId   String
+  audit     WebsiteAudit @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  eventType String       // SENT | DELIVERED | OPENED | CLICKED | BOUNCED | COMPLAINED | REPORT_VIEWED
+  targetUrl String?
+  meta      String?
+  createdAt DateTime     @default(now())
+
+  @@index([auditId])
+  @@index([eventType])
   @@index([createdAt])
 }
 
