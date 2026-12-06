@@ -19,6 +19,8 @@ import {
     ExternalLink,
     FolderOpen,
     Target,
+    PanelLeftClose,
+    PanelLeftOpen,
 } from 'lucide-react';
 import NextImage from 'next/image';
 
@@ -30,8 +32,30 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
     const router = useRouter();
     const pathname = usePathname();
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const [isAuthenticated, setIsAuthenticated] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
+
+    useEffect(() => {
+        try {
+            const saved = localStorage.getItem('admin_sidebar_collapsed');
+            if (saved === 'true') setIsSidebarCollapsed(true);
+        } catch {
+            // ignore storage errors
+        }
+    }, []);
+
+    const toggleSidebarCollapsed = () => {
+        setIsSidebarCollapsed((prev) => {
+            const next = !prev;
+            try {
+                localStorage.setItem('admin_sidebar_collapsed', String(next));
+            } catch {
+                // ignore storage errors
+            }
+            return next;
+        });
+    };
 
     useEffect(() => {
         // Check authentication
@@ -143,9 +167,9 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
             <aside
                 id="admin-sidebar"
                 aria-label="Admin"
-                className={`on-dark fixed left-0 top-0 z-50 h-full w-64 transform bg-navy-deep text-white transition-transform duration-300 lg:translate-x-0 ${
+                className={`on-dark fixed left-0 top-0 z-50 h-full w-64 transform bg-navy-deep text-white transition-transform duration-300 ${
                     isSidebarOpen ? 'translate-x-0' : '-translate-x-full'
-                }`}
+                } ${isSidebarCollapsed ? 'lg:-translate-x-full' : 'lg:translate-x-0'}`}
             >
                 <div className="flex h-full flex-col">
                     <div className="flex h-16 items-center justify-between border-b border-white/10 px-5">
@@ -164,6 +188,15 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                             className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white lg:hidden"
                         >
                             <X className="h-5 w-5" aria-hidden="true" />
+                        </button>
+                        <button
+                            type="button"
+                            onClick={toggleSidebarCollapsed}
+                            aria-label="Collapse sidebar"
+                            title="Collapse sidebar"
+                            className="hidden h-9 w-9 items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white lg:inline-flex"
+                        >
+                            <PanelLeftClose className="h-5 w-5" aria-hidden="true" />
                         </button>
                     </div>
 
@@ -215,7 +248,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                 </div>
             </aside>
 
-            <div className="lg:ml-64">
+            <div className={`transition-[margin] duration-300 ${isSidebarCollapsed ? 'lg:ml-0' : 'lg:ml-64'}`}>
                 <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
                     <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
                         <button
@@ -228,6 +261,21 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                         >
                             <Menu className="h-6 w-6" aria-hidden="true" />
                         </button>
+                        <button
+                            type="button"
+                            onClick={toggleSidebarCollapsed}
+                            aria-label={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                            aria-expanded={!isSidebarCollapsed}
+                            aria-controls="admin-sidebar"
+                            title={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                            className="hidden h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 lg:inline-flex"
+                        >
+                            {isSidebarCollapsed ? (
+                                <PanelLeftOpen className="h-5 w-5" aria-hidden="true" />
+                            ) : (
+                                <PanelLeftClose className="h-5 w-5" aria-hidden="true" />
+                            )}
+                        </button>
                         <p className="text-sm font-medium text-slate-600">
                             Admin <span aria-hidden="true">/</span>{' '}
                             <span className="text-slate-900">{currentPage?.name ?? 'Panel'}</span>
@@ -235,7 +283,13 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                     </div>
                 </header>
 
-                <main id="admin-main" tabIndex={-1} className="mx-auto max-w-7xl p-4 focus:outline-none sm:p-6 lg:p-8">
+                <main
+                    id="admin-main"
+                    tabIndex={-1}
+                    className={`mx-auto p-4 focus:outline-none sm:p-6 lg:p-8 ${
+                        isSidebarCollapsed ? 'max-w-[1600px]' : 'max-w-7xl'
+                    }`}
+                >
                     {children}
                 </main>
             </div>
